@@ -11,7 +11,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use hidapi::{HidApi, HidDevice};
-use loopwin_core::hidpp::{Hub, LOGITECH_VENDOR, Link};
+use loopwin_core::hidpp::{Hub, LOGITECH_VENDOR, Link, Mouse};
 
 use crate::hooks;
 use crate::shared::lock;
@@ -25,18 +25,20 @@ const CHECK_EVERY: Duration = Duration::from_secs(30);
 struct Wanted {
     buttons: BTreeSet<u16>,
     recording: bool,
+    /// Only find out which mice there are.
+    looking: bool,
 }
 
 impl Wanted {
     fn is_empty(&self) -> bool {
-        self.buttons.is_empty() && !self.recording
+        self.buttons.is_empty() && !self.recording && !self.looking
     }
 }
 
 #[derive(Clone, Default)]
 pub struct Status {
     /// Mice that are being listened to.
-    pub mice: usize,
+    pub mice: Vec<Mouse>,
     /// Whether every mouse was looked at since listening started.
     pub ready: bool,
     /// Whether another app uses the trigger button too.
@@ -45,7 +47,7 @@ pub struct Status {
 
 static WANTED: Mutex<Option<Wanted>> = Mutex::new(None);
 static CHANGED: Condvar = Condvar::new();
-static STATUS: Mutex<Status> = Mutex::new(Status { mice: 0, ready: false, shared: false });
+static STATUS: Mutex<Status> = Mutex::new(Status { mice: Vec::new(), ready: false, shared: false });
 static STOPPING: Mutex<bool> = Mutex::new(false);
 static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
@@ -64,6 +66,11 @@ pub fn set_wanted(buttons: BTreeSet<u16>) {
 
 pub fn set_recording(recording: bool) {
     update(|w| w.recording = recording);
+}
+
+/// Keeps [`status`] up to date even when no button is needed.
+pub fn set_looking(looking: bool) {
+    update(|w| w.looking = looking);
 }
 
 pub fn start() {
@@ -110,7 +117,7 @@ struct Listener {
 
 #[derive(Default)]
 struct ListenerState {
-    has_mouse: bool,
+    mice: Vec<Mouse>,
     ready: bool,
     shared: bool,
 }
@@ -165,7 +172,7 @@ fn publish_status(listeners: &HashMap<CString, Listener>) {
     let mut status = Status { ready: true, ..Default::default() };
     for l in listeners.values() {
         let s = lock(&l.state);
-        status.mice += s.has_mouse as usize;
+        status.mice.extend(s.mice.iter().cloned());
         status.ready &= s.ready;
         status.shared |= s.shared;
     }
@@ -210,7 +217,7 @@ fn listen(link: DeviceLink, wanted: &Receiver<Wanted>, state: &Mutex<ListenerSta
         let _ = wanted.recv_timeout(SCAN_EVERY);
         return;
     }
-    lock(state).has_mouse = true;
+    lock(state).mice = hub.mice();
 
     let mut last_check = std::time::Instant::now();
     loop {

@@ -8,6 +8,7 @@ use eframe::egui::{self, Color32, RichText, Ui, ViewportCommand, vec2};
 use loopwin_core::action::{Action, Anchor, CustomSize, Direction, GROUPS};
 use loopwin_core::input::RecordWhat;
 use loopwin_core::keys::{Chord, Key};
+use loopwin_core::report::{self, Report};
 use loopwin_core::settings::{
     AccentSource, Animation, Keybind, SLOTS, Settings, Target, default_keybinds, default_menu_actions,
 };
@@ -90,6 +91,7 @@ fn run() {
     );
     *lock(&OPEN) = None;
     hooks::stop_recording();
+    hid::set_looking(false);
     shared::save_settings();
     if result.is_err() {
         // Without working graphics drivers, the file can still be edited
@@ -218,6 +220,9 @@ struct App {
     /// The row that is open for changes on the pages with actions.
     open_row: Option<usize>,
     icon: Option<egui::TextureHandle>,
+    /// Shown while a problem is being reported.
+    report: Option<Report>,
+    copied_at: Option<Instant>,
     demo: Demo,
 }
 
@@ -236,6 +241,8 @@ impl App {
             problem: None,
             open_row: None,
             icon: None,
+            report: None,
+            copied_at: None,
             demo: Demo::new(),
         }
     }
@@ -654,6 +661,18 @@ impl App {
                     ui.weak(concat!("Version ", env!("CARGO_PKG_VERSION")));
                 });
             });
+            line(ui);
+            row(ui, "LoopWin doesn't look for updates by itself", |ui| {
+                if button(ui, "See new versions").clicked() {
+                    win::open_link(report::RELEASES);
+                }
+            });
+            line(ui);
+            let name = if self.report.is_some() { "Close" } else { "Report a problem" };
+            if row(ui, "Is something not working?", |ui| button(ui, name).clicked()) {
+                self.set_reporting(self.report.is_none());
+            }
+            self.report_details(ui);
         });
         section(ui, "Your use", "");
         card(ui, |ui| {
@@ -687,7 +706,7 @@ impl App {
                 "LoopWin is written in Rust, from the mouse and keyboard handling to the drawing of the menu and this \
                  window. It is one program file that needs nothing else installed.",
             );
-            ui.hyperlink_to("About Rust", "https://www.rust-lang.org");
+            link(ui, "About Rust", "https://www.rust-lang.org");
         });
         section(ui, "Credits", "");
         card(ui, |ui| {
@@ -696,7 +715,7 @@ impl App {
                 "Free software under the GNU General Public License, version 3. It comes with no warranty. \
                  This is a separate project, not made or endorsed by the authors of Loop.",
             );
-            ui.hyperlink_to("Loop for macOS", "https://github.com/MrKai77/Loop");
+            link(ui, "Loop for macOS", "https://github.com/MrKai77/Loop");
         });
         section(ui, "Privacy", "");
         card(ui, |ui| {
@@ -710,6 +729,53 @@ impl App {
         card(ui, |ui| {
             ui.monospace(shared::settings_path().display().to_string());
         });
+    }
+
+    fn set_reporting(&mut self, open: bool) {
+        self.report = open.then(|| Report {
+            version: env!("CARGO_PKG_VERSION").into(),
+            windows: win::version(),
+            screens: win::screens(),
+            click_trigger: self.settings.click_trigger.clone(),
+            hold_trigger: self.settings.hold_trigger.clone(),
+            logitech: None,
+            pointers: win::pointers(),
+        });
+        self.copied_at = None;
+        hid::set_looking(open);
+    }
+
+    /// Shows exactly what goes into a report, before anything leaves the PC.
+    fn report_details(&mut self, ui: &mut Ui) {
+        let Some(report) = &mut self.report else { return };
+        let status = hid::status();
+        report.logitech = status.ready.then_some(status.mice);
+        let details = report.to_string();
+        ui.label(
+            "These details help to find the cause. Reports are public, so your name, files and apps aren't in them.",
+        );
+        let c = fluent::colors(ui.visuals().dark_mode);
+        egui::Frame::new().fill(c.hover).corner_radius(ROUND).inner_margin(egui::Margin::same(12)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.label(RichText::new(&details).monospace().size(12.0));
+        });
+        ui.horizontal(|ui| {
+            if button(ui, "Continue on GitHub").clicked() {
+                win::open_link(&report::form(&details));
+            }
+            let copied = self.copied_at.is_some_and(|at| at.elapsed() < Duration::from_secs(2));
+            if button(ui, if copied { "Copied" } else { "Copy details" }).clicked() {
+                ui.ctx().copy_text(details);
+                self.copied_at = Some(Instant::now());
+            }
+        });
+        ui.label(
+            RichText::new(
+                "GitHub opens in your browser, with these details filled into a form. You can change them there \
+                 before you submit it. You need a GitHub account.",
+            )
+            .weak(),
+        );
     }
 
     fn sidebar(&mut self, ui: &mut Ui) {
@@ -729,6 +795,7 @@ impl App {
             self.open_row = None;
             self.demo.focus(None);
             self.stop_recording();
+            self.set_reporting(false);
         }
     }
 }
@@ -743,6 +810,7 @@ impl eframe::App for App {
         let visuals = ui.visuals_mut();
         let accent = fluent::accent_on(visuals.dark_mode, start);
         visuals.selection.bg_fill = accent;
+        visuals.hyperlink_color = accent;
         let [r, g, b, _] = accent.to_array();
         visuals.selection.stroke.color = readable_on([r, g, b]);
         ui.painter().rect_filled(ui.max_rect(), 0, ui.visuals().panel_fill);
@@ -799,7 +867,7 @@ impl eframe::App for App {
             }
         }
         // What is known about the mouse changes on its own
-        if self.page == Page::Trigger {
+        if self.page == Page::Trigger || self.report.is_some() {
             ui.ctx().request_repaint_after(Duration::from_millis(500));
         }
     }
@@ -839,6 +907,12 @@ fn card(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
 
 /// Space between two cards of a group.
 const GAP: f32 = 4.0;
+
+fn link(ui: &mut Ui, text: &str, url: &str) {
+    if ui.link(text).on_hover_text(url).clicked() {
+        win::open_link(url);
+    }
+}
 
 fn button(ui: &mut Ui, text: &str) -> egui::Response {
     boxed(ui, Kind::Button, |ui| ui.button(text))
@@ -1101,7 +1175,7 @@ fn trigger_notes(ui: &mut Ui, keys: &str, recording: bool) {
     let chord = Chord::parse(keys);
     let status = hid::status();
     if recording {
-        let mice = match status.mice {
+        let mice = match status.mice.len() {
             _ if !status.ready => "Looking for Logitech mice...",
             0 => "No Logitech mouse with extra buttons found. All buttons that Windows sees still work.",
             _ => "Logitech mouse found. Its hidden buttons can be recorded too.",
@@ -1116,7 +1190,7 @@ fn trigger_notes(ui: &mut Ui, keys: &str, recording: bool) {
                 "Another app also uses this button, so both will react. \
                  Set the button to do nothing in Mouser or Logi Options+.",
             );
-        } else if status.ready && status.mice == 0 {
+        } else if status.ready && status.mice.is_empty() {
             warn(ui, "The mouse isn't connected, or it is asleep. Move it to wake it up.");
         }
     }

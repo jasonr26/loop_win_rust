@@ -4,15 +4,20 @@ use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 
 use loopwin_core::geometry::{Rect, Screen};
+use loopwin_core::report::{Pointer, Windows, device_ids};
 use loopwin_core::session::{Placement, Window};
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, POINT, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::*;
-use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows_sys::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
+};
 use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows_sys::Win32::UI::Input::*;
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 /// Text for Win32 functions: UTF-16, ending in a zero.
@@ -238,13 +243,13 @@ pub fn program_name(window: HWND) -> Option<String> {
     Some(path.file_name()?.to_string_lossy().into_owned())
 }
 
-fn read_setting(key: &str, name: &str) -> Option<u32> {
+fn read_number(root: HKEY, key: &str, name: &str) -> Option<u32> {
     let mut value = 0u32;
     let mut size = 4u32;
     // SAFETY: the pointers outlive the call, and `size` is the size of `value`
     let status = unsafe {
         RegGetValueW(
-            HKEY_CURRENT_USER,
+            root,
             wide(key).as_ptr(),
             wide(name).as_ptr(),
             RRF_RT_REG_DWORD,
@@ -256,11 +261,83 @@ fn read_setting(key: &str, name: &str) -> Option<u32> {
     (status == 0).then_some(value)
 }
 
+fn read_text(root: HKEY, key: &str, name: &str) -> Option<String> {
+    let mut buffer = [0u16; 256];
+    let mut size = size_of_val(&buffer) as u32;
+    // SAFETY: the pointers outlive the call, and `size` is the size of `buffer`
+    let status = unsafe {
+        RegGetValueW(
+            root,
+            wide(key).as_ptr(),
+            wide(name).as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    let length = buffer.iter().position(|&c| c == 0)?;
+    (status == 0).then(|| String::from_utf16_lossy(&buffer[..length]))
+}
+
 pub fn system_accent() -> Option<[u8; 3]> {
-    let abgr = read_setting(r"Software\Microsoft\Windows\DWM", "AccentColor")?;
+    let abgr = read_number(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM", "AccentColor")?;
     Some([abgr as u8, (abgr >> 8) as u8, (abgr >> 16) as u8])
 }
 
 pub fn uses_dark_theme() -> bool {
-    read_setting(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme") == Some(0)
+    let key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+    read_number(HKEY_CURRENT_USER, key, "AppsUseLightTheme") == Some(0)
+}
+
+pub fn version() -> Windows {
+    let key = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+    let text = |name| read_text(HKEY_LOCAL_MACHINE, key, name).unwrap_or_default();
+    Windows {
+        build: text("CurrentBuildNumber").parse().unwrap_or(0),
+        revision: read_number(HKEY_LOCAL_MACHINE, key, "UBR").unwrap_or(0),
+        release: text("DisplayVersion"),
+    }
+}
+
+/// Everything that Windows sees as a mouse.
+pub fn pointers() -> Vec<Pointer> {
+    const FAILED: u32 = u32::MAX;
+    let size = size_of::<RAWINPUTDEVICELIST>() as u32;
+    let mut devices = [RAWINPUTDEVICELIST::default(); 64];
+    let mut count = devices.len() as u32;
+    // SAFETY: the pointer, count and size describe `devices`
+    let found = unsafe { GetRawInputDeviceList(devices.as_mut_ptr(), &mut count, size) };
+    if found == FAILED {
+        return Vec::new();
+    }
+    let mice = devices[..found as usize].iter().filter(|d| d.dwType == RIM_TYPEMOUSE);
+    let mut pointers: Vec<Pointer> = mice.filter_map(|d| pointer(d.hDevice)).collect();
+    pointers.sort();
+    pointers.dedup();
+    pointers
+}
+
+/// Leaves out virtual mice, such as those of remote desktops, which have no maker.
+fn pointer(device: HANDLE) -> Option<Pointer> {
+    let mut path = [0u16; 512];
+    let mut length = path.len() as u32;
+    let mut info = RID_DEVICE_INFO { cbSize: size_of::<RID_DEVICE_INFO>() as u32, ..Default::default() };
+    let mut size = info.cbSize;
+    // SAFETY: the pointers and sizes describe `path` and `info`
+    let (written, buttons) = unsafe {
+        let written = GetRawInputDeviceInfoW(device, RIDI_DEVICENAME, path.as_mut_ptr().cast(), &mut length);
+        let known = GetRawInputDeviceInfoW(device, RIDI_DEVICEINFO, (&raw mut info).cast(), &mut size);
+        (written, if known as i32 > 0 { info.Anonymous.mouse.dwNumberOfButtons } else { 0 })
+    };
+    let path = path.get(..written as usize)?;
+    let (vendor, product) = device_ids(&String::from_utf16_lossy(path))?;
+    Some(Pointer { vendor, product, buttons })
+}
+
+/// Opens a page in the browser.
+pub fn open_link(url: &str) {
+    let (verb, url, none) = (wide("open"), wide(url), std::ptr::null());
+    // SAFETY: the strings outlive the call
+    unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), url.as_ptr(), none, none, SW_SHOWNORMAL) };
 }

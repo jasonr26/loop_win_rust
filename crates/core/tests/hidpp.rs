@@ -14,6 +14,8 @@ const GESTURE: u16 = 0xC3;
 const CONTROLS: u8 = 9;
 const NAME: u8 = 3;
 const WIRELESS: u8 = 4;
+/// Too long for one message.
+const MODEL: &str = "Wireless Mouse MX Master 3";
 const TICK: Duration = Duration::from_millis(1);
 
 struct Mouse {
@@ -73,6 +75,11 @@ impl Fake {
                     _ => 0,
                 };
                 self.send(0, call, &[found]);
+            }
+            (NAME, 0) => self.send(NAME, call, &[MODEL.len() as u8]),
+            (NAME, 1) => {
+                let rest = &MODEL.as_bytes()[p[0] as usize..];
+                self.send(NAME, call, &rest[..rest.len().min(16)]);
             }
             (NAME, 2) => self.send(NAME, call, &[kind]),
             (CONTROLS, 0) => self.send(CONTROLS, call, &[count]),
@@ -246,4 +253,15 @@ fn a_lost_mouse_is_an_error_and_lets_go_of_buttons() {
     mouse.0.borrow_mut().gone = true;
     assert!(hub.poll(TICK).is_err());
     assert_eq!(hub.release_all(), [event(MODE_SHIFT, false)]);
+}
+
+#[test]
+fn says_which_mouse_it_is() {
+    let hub = Hub::open(Fake::new(2, 3)).unwrap();
+    let mice = hub.mice();
+    assert_eq!(mice.len(), 1);
+    assert_eq!(mice[0].name, MODEL);
+    assert!(!mice[0].direct);
+    assert_eq!(mice[0].hidden, [GESTURE, MODE_SHIFT]);
+    assert_eq!(mice[0].others, [0x50, 0x53, 0xD7]);
 }

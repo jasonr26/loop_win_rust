@@ -43,6 +43,7 @@ const SEEN_BY_WINDOWS: [u16; 7] = [0x50, 0x51, 0x52, 0x53, 0x56, 0x5B, 0x5D];
 
 const REPLY_TIMEOUT: Duration = Duration::from_millis(500);
 const MAX_CONTROLS: u8 = 48;
+const MAX_NAME: u8 = 64;
 
 /// An open HID interface that carries HID++ messages.
 pub trait Link {
@@ -57,7 +58,28 @@ struct Control {
     flags: u8,
 }
 
+impl Control {
+    /// Whether this is a real button that only shows up here.
+    fn is_hidden(self) -> bool {
+        self.flags & FLAG_DIVERTABLE != 0 && self.flags & FLAG_VIRTUAL == 0 && !SEEN_BY_WINDOWS.contains(&self.id)
+    }
+}
+
+/// What a mouse says about itself.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mouse {
+    /// The model, such as "MX Master 3". A name that the owner gave the mouse is stored elsewhere, and never read.
+    pub name: String,
+    /// Connected by Bluetooth or a cable, rather than through a receiver.
+    pub direct: bool,
+    /// Buttons that Windows doesn't see, but that can be the trigger.
+    pub hidden: Vec<u16>,
+    /// All other buttons.
+    pub others: Vec<u16>,
+}
+
 struct Device {
+    about: Mouse,
     index: u8,
     controls_feature: u8,
     wireless_feature: Option<u8>,
@@ -140,6 +162,10 @@ impl<L: Link> Hub<L> {
         !self.devices.is_empty()
     }
 
+    pub fn mice(&self) -> Vec<Mouse> {
+        self.devices.iter().map(|d| d.about.clone()).collect()
+    }
+
     /// Chooses which buttons to report. `listen_to_all` reports every button Windows doesn't see, for picking one.
     pub fn listen(&mut self, wanted: BTreeSet<u16>, listen_to_all: bool) {
         if self.wanted != wanted || self.listen_to_all != listen_to_all {
@@ -160,8 +186,7 @@ impl<L: Link> Hub<L> {
         for i in 0..self.devices.len() {
             for control in self.devices[i].controls.clone() {
                 let id = control.id;
-                let wanted = self.wanted.contains(&id)
-                    || (self.listen_to_all && control.flags & FLAG_VIRTUAL == 0 && !SEEN_BY_WINDOWS.contains(&id));
+                let wanted = self.wanted.contains(&id) || (self.listen_to_all && control.is_hidden());
                 let ours = self.devices[i].ours.contains(&id);
                 if !wanted && !ours {
                     continue;
@@ -223,7 +248,10 @@ impl<L: Link> Hub<L> {
 
     fn find_device(&mut self, index: u8) -> io::Result<Option<Device>> {
         let Some(controls_feature) = self.feature(index, FEATURE_CONTROLS)? else { return Ok(None) };
-        if self.is_keyboard(index)? {
+        let name_feature = self.feature(index, FEATURE_NAME_AND_TYPE)?;
+        if let Some(feature) = name_feature
+            && self.is_keyboard(index, feature)?
+        {
             return Ok(None);
         }
         let wireless_feature = self.feature(index, FEATURE_WIRELESS_STATUS)?;
@@ -231,13 +259,18 @@ impl<L: Link> Hub<L> {
         let mut controls = Vec::new();
         for n in 0..count.params[0].min(MAX_CONTROLS) {
             if let Some(info) = self.request(index, controls_feature, FN_INFO, &[n])? {
-                let control = Control { id: info.control(), flags: info.params[4] };
-                if control.flags & FLAG_DIVERTABLE != 0 {
-                    controls.push(control);
-                }
+                controls.push(Control { id: info.control(), flags: info.params[4] });
             }
         }
+        let ids = |hidden| controls.iter().filter(|c| c.is_hidden() == hidden).map(|c| c.id).collect();
+        let (hidden, others) = (ids(true), ids(false));
+        controls.retain(|c| c.flags & FLAG_DIVERTABLE != 0);
+        let name = match name_feature {
+            Some(feature) => self.name(index, feature)?,
+            None => String::new(),
+        };
         Ok(Some(Device {
+            about: Mouse { name, direct: index == 0xFF, hidden, others },
             index,
             controls_feature,
             wireless_feature,
@@ -249,10 +282,21 @@ impl<L: Link> Hub<L> {
     }
 
     /// Keyboards have divertable keys too, but taking those over would break them.
-    fn is_keyboard(&mut self, index: u8) -> io::Result<bool> {
-        let Some(feature) = self.feature(index, FEATURE_NAME_AND_TYPE)? else { return Ok(false) };
+    fn is_keyboard(&mut self, index: u8, feature: u8) -> io::Result<bool> {
         let kind = self.request(index, feature, 2, &[])?.map(|m| m.params[0]);
         Ok(matches!(kind, Some(0..=2))) // Keyboard, remote control, number pad
+    }
+
+    /// The name of the model, which comes in pieces of up to 16 letters.
+    fn name(&mut self, index: u8, feature: u8) -> io::Result<String> {
+        let length = self.request(index, feature, 0, &[])?.map_or(0, |m| m.params[0].min(MAX_NAME)) as usize;
+        let mut name = Vec::new();
+        while name.len() < length {
+            let Some(piece) = self.request(index, feature, 1, &[name.len() as u8])? else { break };
+            name.extend(piece.params.iter().take(length - name.len()));
+        }
+        name.retain(|c| (b' '..=b'~').contains(c));
+        Ok(String::from_utf8_lossy(&name).trim().to_owned())
     }
 
     fn feature(&mut self, index: u8, id: u16) -> io::Result<Option<u8>> {

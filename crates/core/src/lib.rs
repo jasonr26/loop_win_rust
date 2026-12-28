@@ -6,6 +6,7 @@ pub mod geometry;
 pub mod hidpp;
 pub mod input;
 pub mod keys;
+pub mod report;
 pub mod session;
 pub mod settings;
 pub mod usage;
