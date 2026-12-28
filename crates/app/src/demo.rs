@@ -18,7 +18,7 @@ const ORDER: [usize; 9] = [6, 2, 0, 8, 1, 3, 4, 5, 7];
 const WINDOW: isize = 1;
 /// One pixel in the blurred picture stands for this many points.
 const STEP: f64 = 4.0;
-const CORNER: f32 = 12.0;
+const CORNER: f32 = 8.0;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Stage {

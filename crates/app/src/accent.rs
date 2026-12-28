@@ -106,12 +106,6 @@ fn pick_colors(pixels: impl Iterator<Item = Rgb>) -> Option<(Rgb, Rgb)> {
     Some(if to_hsl(a)[2] >= to_hsl(b)[2] { (a, b) } else { (b, a) })
 }
 
-/// The same color with its hue turned by some degrees.
-pub fn turn(rgb: Rgb, degrees: f64) -> Rgb {
-    let [h, s, l] = to_hsl(rgb);
-    from_hsl([(h + degrees).rem_euclid(360.0), s, l])
-}
-
 /// Makes a color strong enough to be seen on any background.
 fn lively(rgb: Rgb) -> Rgb {
     let [h, s, l] = to_hsl(rgb);

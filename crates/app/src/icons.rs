@@ -9,71 +9,52 @@ use loopwin_core::geometry;
 
 use crate::ui::Page;
 
-fn color(page: Page) -> Color32 {
-    let (r, g, b) = match page {
-        Page::Colors => (226, 92, 120),
-        Page::Menu => (20, 170, 154),
-        Page::Preview => (64, 132, 240),
-        Page::Trigger => (238, 146, 48),
-        Page::Keys => (140, 104, 226),
-        Page::Behavior => (92, 172, 84),
-        Page::About => (120, 128, 142),
-    };
-    Color32::from_rgb(r, g, b)
-}
-
-/// A rounded square with a white picture in it.
-pub fn page(painter: &egui::Painter, area: Rect, page: Page) {
+/// A small line drawing for each page.
+pub fn page(painter: &egui::Painter, area: Rect, page: Page, ink: Color32) {
     let s = area.width() / 24.0;
-    let base = color(page);
-    painter.rect_filled(area, 6.5 * s, base);
-    // Lighter toward the top
-    let light = area.shrink2(vec2(1.5 * s, 1.0 * s)).with_max_y(area.top() + 11.0 * s);
-    painter.rect_filled(light, 5.5 * s, Color32::from_white_alpha(26));
-
     let at = |x: f32, y: f32| area.min + vec2(x, y) * s;
-    let white = Color32::WHITE;
-    let pen = Stroke::new(1.7 * s, white);
+    let pen = Stroke::new(1.4 * s, ink);
     let c = area.center();
     let block = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(at(x, y), vec2(w, h) * s);
     match page {
         Page::Colors => {
-            for (i, alpha) in [255, 190, 130].into_iter().enumerate() {
+            for i in 0..3 {
                 let turn = TAU * (i as f32 / 3.0 - 0.25);
-                let tint = Color32::from_white_alpha(alpha);
-                painter.circle_filled(c + vec2(turn.cos(), turn.sin()) * 3.6 * s, 4.0 * s, tint);
+                painter.circle_stroke(c + vec2(turn.cos(), turn.sin()) * 3.6 * s, 4.4 * s, pen);
             }
         }
         Page::Menu => {
-            painter.circle_stroke(c, 6.2 * s, Stroke::new(3.0 * s, Color32::from_white_alpha(120)));
+            painter.circle_stroke(c, 7.6 * s, pen);
+            painter.circle_stroke(c, 3.6 * s, pen);
             let arc = (0..=8).map(|i| (i as f32 / 8.0 - 0.5) * 1.25);
-            let points = arc.map(|a| c + vec2(a.cos(), a.sin()) * 6.2 * s).collect();
-            painter.add(egui::Shape::line(points, Stroke::new(3.0 * s, white)));
+            let points = arc.map(|a| c + vec2(a.cos(), a.sin()) * 5.6 * s).collect();
+            painter.add(egui::Shape::line(points, Stroke::new(4.0 * s, ink)));
         }
         Page::Preview => {
             painter.rect_stroke(block(4.5, 6.0, 15.0, 12.0), 2.5 * s, pen, StrokeKind::Middle);
-            painter.rect_filled(block(12.0, 8.2, 5.4, 7.6), 1.0 * s, white);
+            painter.rect_filled(block(12.0, 8.2, 5.4, 7.6), 1.0 * s, ink);
         }
         Page::Trigger => {
             painter.rect_stroke(block(7.5, 4.5, 9.0, 15.0), 4.5 * s, pen, StrokeKind::Middle);
-            painter.line_segment([at(12.0, 7.8), at(12.0, 10.8)], Stroke::new(2.0 * s, white));
+            painter.line_segment([at(12.0, 7.8), at(12.0, 10.8)], pen);
         }
         Page::Keys => {
             painter.rect_stroke(block(3.8, 7.0, 16.4, 10.0), 2.2 * s, pen, StrokeKind::Middle);
             for x in [7.0, 10.3, 13.7, 17.0] {
-                painter.circle_filled(at(x, 10.4), 0.95 * s, white);
+                painter.circle_filled(at(x, 10.4), 0.95 * s, ink);
             }
             painter.line_segment([at(8.5, 13.8), at(15.5, 13.8)], pen);
         }
         Page::Behavior => {
             for (y, x) in [(7.5, 14.5), (12.0, 8.5), (16.5, 13.0)] {
-                painter.line_segment([at(5.0, y), at(19.0, y)], Stroke::new(1.5 * s, Color32::from_white_alpha(150)));
-                painter.circle_filled(at(x, y), 2.1 * s, white);
+                painter.line_segment([at(5.0, y), at(19.0, y)], pen);
+                painter.circle_filled(at(x, y), 2.1 * s, ink);
             }
         }
         Page::About => {
-            painter.circle_filled(at(12.0, 7.3), 1.4 * s, white);
-            painter.line_segment([at(12.0, 11.0), at(12.0, 17.0)], Stroke::new(2.3 * s, white));
+            painter.circle_stroke(c, 7.8 * s, pen);
+            painter.circle_filled(at(12.0, 8.4), 1.0 * s, ink);
+            painter.line_segment([at(12.0, 11.0), at(12.0, 16.0)], pen);
         }
     }
 }
@@ -84,9 +65,7 @@ pub fn action(painter: &egui::Painter, area: Rect, action: &Action, ink: Color32
         Some(first) if action.direction == Cycle => first,
         _ => action,
     };
-    let paper = if ink.r() > 128 { 22 } else { 170 };
-    painter.rect_filled(area, 5, Color32::from_white_alpha(paper));
-    painter.rect_stroke(area.shrink(0.5), 4.5, Stroke::new(1.0, ink.gamma_multiply(0.55)), StrokeKind::Middle);
+    painter.rect_stroke(area.shrink(0.5), 3, Stroke::new(1.0, ink), StrokeKind::Middle);
     let inside = area.shrink(3.0);
     let pen = Stroke::new(1.8, accent);
     let c = area.center();
@@ -138,7 +117,7 @@ pub fn action(painter: &egui::Painter, area: Rect, action: &Action, ink: Color32
                 let at = |x: f64, y: f64| {
                     pos2(inside.left() + inside.width() * x as f32, inside.top() + inside.height() * y as f32)
                 };
-                painter.rect_filled(Rect::from_min_max(at(f.x, f.y), at(f.right(), f.bottom())), 2, accent);
+                painter.rect_filled(Rect::from_min_max(at(f.x, f.y), at(f.right(), f.bottom())), 1, accent);
             }
         }
     }

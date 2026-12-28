@@ -7,7 +7,7 @@ mod controller;
 #[cfg(windows)]
 mod demo;
 #[cfg(windows)]
-mod glass;
+mod fluent;
 #[cfg(windows)]
 mod hid;
 #[cfg(windows)]
