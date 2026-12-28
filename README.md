@@ -25,7 +25,8 @@ The settings show every change right away in a small demo.
 
 ## Install
 
-LoopWin needs 64-bit Windows 10 or 11, and comes in two forms:
+Get LoopWin from the [latest release](https://github.com/jasonr26/loop_win_rust/releases/latest). It needs 64-bit Windows
+10 or 11, and comes in two forms:
 
 - **Setup** (`LoopWin-<version>-setup.exe`) installs it for your account, without administrator rights, and adds it to the
   Start menu. Run a newer setup to update. Remove it in the Windows settings, like any other app.
