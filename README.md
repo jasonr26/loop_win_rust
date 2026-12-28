@@ -7,7 +7,7 @@
 Place windows on Windows with a radial menu, opened from any mouse button or key. It works like
 [Loop](https://github.com/MrKai77/Loop) for macOS.
 
-![The radial menu, with a preview of where the window will go](docs/menu.png)
+![Two windows are placed with the radial menu: one on the left half, the other on the right half and then in the top right corner](docs/menu.gif)
 
 The menu and the preview are frosted glass in the accent color of Windows, the colors of your wallpaper, a preset, or colors
 you pick. The settings show every change in a small live demo.
@@ -48,18 +48,6 @@ Open the settings, choose **Record** under **Open with one click**, and press th
 | Hidden buttons on other mice | Let the button press F13 in the app that came with the mouse, then record that. F13 to F24 are real keys that keyboards no longer have, so nothing else uses them. |
 
 A button used as the trigger stops doing its normal job. All other buttons are left alone.
-
-### MX Master with Mouser or Logi Options+
-
-Only one app should control a button. To use the mode shift button behind the wheel:
-
-1. In Mouser, set **Mode shift** to **Do Nothing**. In Logi Options+, set it to do nothing too.
-2. Record the button in LoopWin.
-
-The button then no longer switches the wheel between ratchet and free spin. In Mouser you can give that job to another
-button, such as a tap on the gesture button.
-
-If recording doesn't notice the button, set it to the custom shortcut `f13` in Mouser, and record that instead.
 
 ## Install
 
