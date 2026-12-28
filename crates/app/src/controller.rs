@@ -18,13 +18,14 @@ use windows_sys::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegi
 use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+use crate::motion::Look;
 use crate::mover::{self, Job};
-use crate::overlay::{Look, Overlay};
+use crate::overlay::Overlay;
 use crate::paint::Icon;
 use crate::shared::{self, PAUSED, WM_INPUT_EVENTS, WM_NOTICE, WM_OPEN_SETTINGS, WM_REFRESH, WM_TRAY};
 use crate::tray::{Choice, Tray};
 use crate::win::{self, wide};
-use crate::{hid, hooks, startup, ui};
+use crate::{accent, hid, hooks, startup, ui};
 
 const CLASS: &str = "LoopWinMain";
 /// Posted to ourselves when Explorer restarted.
@@ -56,6 +57,7 @@ pub fn run() {
     shared::set_main_window(window as isize);
     let mut app = App { tray: Tray::new(window), overlay: Overlay::new(), open: None, settings: shared::settings() };
     hooks::set_choose_distance(CHOOSE_DISTANCE);
+    accent::refresh(&app.settings);
     hid::start();
     hooks::start();
     hooks::configure();
@@ -303,13 +305,14 @@ impl App {
             TriggerKind::Click => 0,
             TriggerKind::Hold => settings.hold_menu_delay_ms,
         };
+        accent::refresh(&settings);
         self.open = Some(Opened {
             session,
             origin: (x, y),
             show_at: Instant::now() + Duration::from_millis(delay),
             scale: pointer_screen.scale,
         });
-        self.overlay.begin(&settings);
+        self.overlay.begin(&settings, pointer_screen.scale);
         self.refresh_look();
     }
 
@@ -323,7 +326,7 @@ impl App {
         if !chosen && o.show_at > Instant::now() {
             return;
         }
-        let look = look(o, &self.settings);
+        let look = look(&o.session, o.origin, o.scale, &self.settings);
         self.overlay.show(look);
     }
 
@@ -398,8 +401,8 @@ fn neighbor(window: HWND, side: Direction) -> Option<HWND> {
     nearest(side, &frame(window), others, |&w| frame(w))
 }
 
-fn look(o: &Opened, settings: &Settings) -> Look {
-    let s = &o.session;
+/// What to show for the current choice.
+pub fn look(s: &Session, origin: (i32, i32), scale: f64, settings: &Settings) -> Look {
     let direction = s.action.as_ref().map(|a| a.direction);
     let on_screen = s.frame.map(|f| relative(&f, &s.screen.work_area));
     let angle = match s.slot() {
@@ -420,8 +423,8 @@ fn look(o: &Opened, settings: &Settings) -> Look {
     };
     Look {
         menu: settings.show_menu,
-        origin: o.origin,
-        scale: o.scale,
+        origin,
+        scale,
         angle,
         lit: s.action.is_some(),
         icon,

@@ -123,10 +123,10 @@ mod windows {
             GetCursorPos(&mut from);
             (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN))
         };
-        for i in 1..=7 {
-            // The last one repeats the end point, in case Wine reported an old position late
-            if i == 7 {
-                wait(60);
+        for i in 1..=9 {
+            // The last ones repeat the end point, in case Wine reports an old position late
+            if i > 6 {
+                wait(50);
             }
             let i = i.min(6);
             let (px, py) = (from.x + (x - from.x) * i / 6, from.y + (y - from.y) * i / 6);
@@ -289,6 +289,7 @@ mod windows {
         move_to(520, 450);
         tap(VK_ESCAPE);
         c.is_at("Esc changes nothing", window, home);
+        c.check("and closes the menu", overlays() == 0, format!(": {} overlays", overlays()));
         tap(F13);
         move_to(600, 450);
         mouse(MOUSEEVENTF_RIGHTDOWN, 0);

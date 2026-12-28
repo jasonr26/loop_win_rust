@@ -12,7 +12,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test --release
+      - run: cargo test --release --workspace
       - run: cargo build --release --workspace
       - uses: actions/upload-artifact@v4
         with:

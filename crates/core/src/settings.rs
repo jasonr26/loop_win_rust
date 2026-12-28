@@ -36,6 +36,14 @@ impl Animation {
     }
 }
 
+/// Where the color of the menu and the preview comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AccentSource {
+    System,
+    Wallpaper,
+    Custom,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Keybind {
     pub keys: String,
@@ -73,7 +81,9 @@ pub struct Settings {
     pub preview_border: f64,
     pub preview_fill: f64,
     pub animation: Animation,
-    pub use_system_accent: bool,
+    /// Shows a blurred picture of what is behind the menu and the preview.
+    pub glass: bool,
+    pub accent_source: AccentSource,
     pub accent: [u8; 3],
     pub use_gradient: bool,
     pub gradient: [u8; 3],
@@ -144,9 +154,10 @@ impl Default for Settings {
             preview_border: 4.0,
             preview_fill: 0.15,
             animation: Animation::Snappy,
-            use_system_accent: true,
+            glass: true,
+            accent_source: AccentSource::System,
             accent: [0x14, 0xB8, 0xA6],
-            use_gradient: false,
+            use_gradient: true,
             gradient: [0x3B, 0x82, 0xF6],
             menu_actions: default_menu_actions(),
             keybinds: default_keybinds(),
@@ -174,7 +185,17 @@ impl Settings {
     }
 
     pub fn from_json(json: &str) -> serde_json::Result<Self> {
-        let mut s: Settings = serde_json::from_str(json.trim_start_matches('\u{feff}'))?;
+        let mut json: serde_json::Value = serde_json::from_str(json.trim_start_matches('\u{feff}'))?;
+        // Version 0.1 had a switch instead of three sources, and no blend unless asked for
+        if let Some(uses_system) = json.get("use_system_accent").and_then(|v| v.as_bool())
+            && json.get("accent_source").is_none()
+        {
+            json["accent_source"] = if uses_system { "System" } else { "Custom" }.into();
+            if uses_system {
+                json["use_gradient"] = true.into();
+            }
+        }
+        let mut s: Settings = serde_json::from_value(json)?;
         s.normalize();
         Ok(s)
     }

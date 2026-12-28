@@ -2,7 +2,7 @@ use loopwin_core::action::{Action, CustomSize, Direction, Direction::*, GROUPS};
 use loopwin_core::frame::{Input, finish, raw};
 use loopwin_core::geometry::{Rect, Screen};
 use loopwin_core::session::{History, Placement, Session, Window, slot_at};
-use loopwin_core::settings::Settings;
+use loopwin_core::settings::{AccentSource, Settings};
 
 const AREA: Rect = Rect::new(0.0, 0.0, 1200.0, 900.0);
 const START: Placement = Placement { frame: Rect::new(100.0, 100.0, 400.0, 300.0), maximized: false };
@@ -243,4 +243,13 @@ fn settings_survive_a_round_trip_and_bad_input() {
     assert_eq!(Settings::load(&path), Settings::default());
     assert_eq!(std::fs::read_to_string(dir.join("settings.broken.json")).unwrap(), "{ broken");
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn settings_from_version_0_1_keep_their_colors() {
+    let system = Settings::from_json(r#"{"use_system_accent": true, "use_gradient": false}"#).unwrap();
+    assert_eq!((system.accent_source, system.use_gradient), (AccentSource::System, true));
+    let own =
+        Settings::from_json(r#"{"use_system_accent": false, "accent": [1, 2, 3], "use_gradient": false}"#).unwrap();
+    assert_eq!((own.accent_source, own.accent, own.use_gradient), (AccentSource::Custom, [1, 2, 3], false));
 }

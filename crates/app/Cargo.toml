@@ -11,6 +11,7 @@ loopwin-core = { path = "../core" }
 [target.'cfg(windows)'.dependencies]
 eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts"] }
 winit = { version = "0.30", default-features = false }
+image = { version = "0.25", default-features = false, features = ["bmp", "jpeg", "png"] }
 hidapi = { version = "2.6", default-features = false, features = ["windows-native"] }
 
 [target.'cfg(windows)'.dependencies.windows-sys]
