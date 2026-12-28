@@ -56,8 +56,16 @@ pub fn recorded(chord: Option<Chord>) {
     }
 }
 
+/// Shows what changed outside the window.
+pub fn refresh() {
+    if let Some(ctx) = lock(&OPEN).as_ref() {
+        ctx.request_repaint();
+    }
+}
+
 fn run() {
-    let icon = egui::IconData { rgba: ICON.to_vec(), width: 64, height: 64 };
+    let icon = app_icon(64);
+    let icon = egui::IconData { rgba: icon.into_raw(), width: 64, height: 64 };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("LoopWin settings")
@@ -93,7 +101,10 @@ fn run() {
     }
 }
 
-const ICON: &[u8; 64 * 64 * 4] = include_bytes!("../icon.rgba");
+fn app_icon(size: u32) -> image::RgbaImage {
+    let picture = image::load_from_memory(include_bytes!("../icon.png")).expect("the icon is part of the program");
+    picture.resize_exact(size, size, image::imageops::FilterType::Triangle).to_rgba8()
+}
 
 fn style(ctx: &egui::Context) {
     let fonts = std::env::var_os("WINDIR").map(|w| std::path::PathBuf::from(w).join("Fonts"));
@@ -145,6 +156,22 @@ const PAGES: [(&str, &[(Page, &str)]); 3] = [
     ("LoopWin", &[(Page::About, "About")]),
 ];
 
+/// Colors to pick from, each with the color it blends into.
+const PRESETS: [(&str, [u8; 3], [u8; 3]); 12] = [
+    ("Lagoon", [20, 184, 166], [59, 130, 246]),
+    ("Ocean", [14, 165, 233], [37, 99, 235]),
+    ("Dusk", [99, 102, 241], [168, 85, 247]),
+    ("Candy", [236, 72, 153], [139, 92, 246]),
+    ("Rose", [251, 113, 133], [219, 39, 119]),
+    ("Cherry", [239, 68, 68], [190, 18, 60]),
+    ("Sunset", [251, 146, 60], [225, 29, 72]),
+    ("Honey", [251, 191, 36], [249, 115, 22]),
+    ("Lime", [163, 206, 40], [34, 170, 94]),
+    ("Forest", [34, 180, 94], [13, 128, 120]),
+    ("Ice", [103, 220, 249], [96, 145, 250]),
+    ("Graphite", [148, 163, 184], [71, 85, 105]),
+];
+
 /// Where the recorded keys go.
 #[derive(Clone, Copy, PartialEq)]
 enum Slot {
@@ -162,6 +189,9 @@ struct App {
     starts_with_windows: bool,
     new_app: String,
     problem: Option<String>,
+    /// The row that is open for changes on the pages with actions.
+    open_row: Option<usize>,
+    icon: Option<egui::TextureHandle>,
     demo: Demo,
 }
 
@@ -178,6 +208,8 @@ impl App {
             starts_with_windows: startup::is_enabled(),
             new_app: String::new(),
             problem: None,
+            open_row: None,
+            icon: None,
             demo: Demo::new(),
         }
     }
@@ -313,7 +345,11 @@ impl App {
             }
         });
 
-        section(ui, "Actions", "Point at a side to see it in the demo. A cycle goes on to the next size each time.");
+        section(
+            ui,
+            "Actions",
+            "Click a side to change it. Where there are several sizes, each repeat goes on to the next.",
+        );
         let mut pointed = None;
         card(ui, |ui| {
             for (i, name) in SLOTS.iter().enumerate() {
@@ -321,13 +357,16 @@ impl App {
                     line(ui);
                 }
                 let row = ui.push_id(("slot", i), |ui| {
-                    ui.horizontal_top(|ui| {
-                        cell(ui, name, 112.0);
-                        action_editor(ui, &mut self.settings.menu_actions[i]);
-                    });
+                    let open = self.open_row == Some(i);
+                    let action = &mut self.settings.menu_actions[i];
+                    if action_row(ui, open, name, action, |ui| _ = ui.label(RichText::new(*name).strong())) {
+                        self.open_row = if open { None } else { Some(i) };
+                    }
+                    if open {
+                        tray(ui, |ui| action_editor(ui, action));
+                    }
                 });
-                let whole = row.response.rect.with_max_x(ui.max_rect().right());
-                if ui.rect_contains_pointer(whole) {
+                if ui.rect_contains_pointer(row.response.rect) {
                     pointed = Some(i);
                 }
             }
@@ -335,6 +374,7 @@ impl App {
         self.demo.focus(pointed);
         ui.add_space(8.0);
         if ui.button("Restore default actions").clicked() {
+            self.open_row = None;
             self.settings.menu_actions = default_menu_actions();
         }
     }
@@ -385,6 +425,25 @@ impl App {
                 }
             }
         });
+        section(ui, "Presets", "");
+        card(ui, |ui| {
+            const PER_ROW: usize = 6;
+            for presets in PRESETS.chunks(PER_ROW) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    let width = ui.available_width() / PER_ROW as f32;
+                    for &(name, accent, gradient) in presets {
+                        let end = if s.use_gradient { gradient } else { accent };
+                        let selected =
+                            s.accent_source == AccentSource::Custom && (s.accent, s.gradient) == (accent, gradient);
+                        if swatch(ui, width, name, Paint { start: accent, end }, selected).clicked() {
+                            s.accent_source = AccentSource::Custom;
+                            (s.accent, s.gradient) = (accent, gradient);
+                        }
+                    }
+                });
+            }
+        });
         ui.add_space(4.0);
         card(ui, |ui| {
             toggle(ui, "Blend into a second color", &mut s.use_gradient);
@@ -405,7 +464,7 @@ impl App {
     }
 
     fn keys_page(&mut self, ui: &mut Ui) {
-        section(ui, "Shortcuts", "Keys that work while the menu is open.");
+        section(ui, "Shortcuts", "Keys that work while the menu is open. Click a row to change it.");
         let mut remove = None;
         card(ui, |ui| {
             for i in 0..self.settings.keybinds.len() {
@@ -413,31 +472,50 @@ impl App {
                     line(ui);
                 }
                 ui.push_id(("key", i), |ui| {
-                    let keys = self.settings.keybinds[i].keys.clone();
-                    ui.horizontal(|ui| {
-                        self.recorder(ui, Slot::Keybind(i), &keys);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("Remove").clicked() {
+                    let open = self.open_row == Some(i);
+                    let Keybind { keys, action } = self.settings.keybinds[i].clone();
+                    let shown_keys = |ui: &mut Ui| {
+                        if keys.is_empty() {
+                            ui.weak("Not set");
+                        } else {
+                            keycaps(ui, &keys);
+                        }
+                    };
+                    if action_row(ui, open, &keys, &action, shown_keys) {
+                        self.stop_recording();
+                        self.open_row = if open { None } else { Some(i) };
+                    }
+                    if open {
+                        tray(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                cell(ui, "Keys", 52.0);
+                                self.recorder(ui, Slot::Keybind(i), &keys);
+                            });
+                            action_editor(ui, &mut self.settings.keybinds[i].action);
+                            line(ui);
+                            if quiet_button(ui, "Remove this shortcut").clicked() {
                                 remove = Some(i);
                             }
                         });
-                    });
-                    action_editor(ui, &mut self.settings.keybinds[i].action);
+                    }
                 });
             }
         });
         if let Some(i) = remove {
             self.stop_recording();
+            self.open_row = None;
             self.settings.keybinds.remove(i);
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             if ui.button("Add a shortcut").clicked() {
                 self.settings.keybinds.push(Keybind { keys: String::new(), action: Direction::Maximize.into() });
+                self.open_row = Some(self.settings.keybinds.len() - 1);
                 self.record(Slot::Keybind(self.settings.keybinds.len() - 1));
             }
             if ui.button("Restore defaults").clicked() {
                 self.stop_recording();
+                self.open_row = None;
                 self.settings.keybinds = default_keybinds();
             }
         });
@@ -517,9 +595,13 @@ impl App {
         ui.add_space(8.0);
         card(ui, |ui| {
             ui.horizontal(|ui| {
-                let (area, _) = ui.allocate_exact_size(vec2(72.0, 72.0), egui::Sense::hover());
-                let ink = if ui.visuals().dark_mode { Color32::from_gray(215) } else { Color32::from_rgb(31, 41, 55) };
-                icons::app(ui.painter(), area.center(), 33.0, ui.visuals().selection.bg_fill, ink);
+                let icon = self.icon.get_or_insert_with(|| {
+                    let size = (72.0 * ui.ctx().pixels_per_point()).round() as u32;
+                    let picture = app_icon(size);
+                    let image = egui::ColorImage::from_rgba_unmultiplied([size as usize; 2], picture.as_raw());
+                    ui.ctx().load_texture("icon", image, egui::TextureOptions::LINEAR)
+                });
+                ui.image((icon.id(), vec2(72.0, 72.0)));
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
                     ui.add_space(12.0);
@@ -527,6 +609,32 @@ impl App {
                     ui.weak(concat!("Version ", env!("CARGO_PKG_VERSION")));
                 });
             });
+        });
+        section(ui, "Your use", "");
+        card(ui, |ui| {
+            let usage = shared::usage();
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(thousands(usage.total)).size(30.0).color(ui.visuals().strong_text_color()));
+                let times = if usage.total == 1 { "time used" } else { "times used" };
+                ui.label(times);
+            });
+            let favorites = usage.favorites(3);
+            for &(direction, n) in &favorites {
+                line(ui);
+                ui.horizontal(|ui| {
+                    icons::action_in(ui, &direction.into());
+                    ui.label(direction.label());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(thousands(n));
+                        let (area, _) = ui.allocate_exact_size(vec2(120.0, 6.0), egui::Sense::hover());
+                        let share = n as f32 / favorites[0].1 as f32;
+                        ui.painter().rect_filled(area, 3, ui.visuals().text_color().gamma_multiply(0.10));
+                        let part = area.with_max_x(area.left() + area.width() * share);
+                        ui.painter().rect_filled(part, 3, ui.visuals().selection.bg_fill);
+                    });
+                });
+            }
+            ui.label(RichText::new("Counted since version 0.3, and kept only on this PC.").weak());
         });
         section(ui, "Credits", "");
         card(ui, |ui| {
@@ -565,6 +673,7 @@ impl App {
         if page != self.page {
             self.page = page;
             self.problem = None;
+            self.open_row = None;
             self.demo.focus(None);
             self.stop_recording();
         }
@@ -768,6 +877,61 @@ fn color_tile(ui: &mut Ui, width: f32, name: &str, colors: Paint, selected: bool
     response
 }
 
+/// A round preset with its name.
+fn swatch(ui: &mut Ui, width: f32, name: &str, colors: Paint, selected: bool) -> egui::Response {
+    let (area, response) = ui.allocate_exact_size(vec2(width, 60.0), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, name));
+    let center = egui::pos2(area.center().x, area.top() + 21.0);
+    let radius = 15.0 + 1.5 * ui.ctx().animate_bool(response.id, response.hovered());
+    const POINTS: u32 = 48;
+    let mut mesh = egui::Mesh::default();
+    let feather = 0.5 / ui.ctx().pixels_per_point();
+    let mut vertex = |x: f32, y: f32, radius: f32, opacity: f32| {
+        // From the top left to the bottom right
+        let [r, g, b] = colors.at((0.5 + (x + y) * 0.354) as f64).map(|c| c as u8);
+        mesh.colored_vertex(center + vec2(x, y) * radius, Color32::from_rgb(r, g, b).gamma_multiply(opacity));
+    };
+    vertex(0.0, 0.0, radius, 1.0);
+    for i in 0..POINTS {
+        let turn = std::f32::consts::TAU * i as f32 / POINTS as f32;
+        // Fades out over one pixel, so the edge looks smooth
+        vertex(turn.cos(), turn.sin(), radius - feather, 1.0);
+        vertex(turn.cos(), turn.sin(), radius + feather, 0.0);
+    }
+    for i in 0..POINTS {
+        let (a, b) = (1 + 2 * i, 1 + 2 * ((i + 1) % POINTS));
+        mesh.add_triangle(0, a, b);
+        mesh.add_triangle(a, a + 1, b);
+        mesh.add_triangle(a + 1, b, b + 1);
+    }
+    ui.painter().add(mesh);
+    if selected {
+        ui.painter().circle_stroke(center, radius + 3.0, egui::Stroke::new(2.0, ui.visuals().selection.bg_fill));
+        let check = [vec2(-5.0, 0.5), vec2(-1.5, 4.0), vec2(5.5, -4.0)].map(|v| center + v).to_vec();
+        let ink = readable_on(colors.at(0.5).map(|c| c as u8));
+        ui.painter().add(egui::Shape::line(check, egui::Stroke::new(2.2, ink)));
+    }
+    if response.has_focus() {
+        focus_ring(ui, area.shrink(1.0), 8);
+    }
+    let color = if selected { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
+    let at = egui::pos2(area.center().x, area.bottom() - 9.0);
+    ui.painter().text(at, egui::Align2::CENTER_CENTER, name, egui::TextStyle::Small.resolve(ui.style()), color);
+    response
+}
+
+fn thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 fn readable_on([r, g, b]: [u8; 3]) -> Color32 {
     let light = r as f32 * 0.3 + g as f32 * 0.59 + b as f32 * 0.11;
     if light > 150.0 { Color32::from_gray(20) } else { Color32::WHITE }
@@ -864,10 +1028,83 @@ fn trigger_notes(ui: &mut Ui, keys: &str, recording: bool) {
     }
 }
 
+/// One line that sums up an action, with something on the left to tell it by. Returns whether it was clicked.
+fn action_row(ui: &mut Ui, open: bool, name: &str, action: &Action, left: impl FnOnce(&mut Ui)) -> bool {
+    const LEFT: f32 = 126.0;
+    let (area, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), egui::Sense::click());
+    let is_cycle = action.direction == Direction::Cycle;
+    let text = if is_cycle { format!("{} sizes in turn", action.steps.len()) } else { action.label() };
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, format!("{name}: {text}")));
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    let ink = ui.visuals().text_color();
+    ui.painter().rect_filled(area.expand2(vec2(6.0, 2.0)), 7, ink.gamma_multiply(0.05 * hover));
+    if response.has_focus() {
+        focus_ring(ui, area.expand2(vec2(6.0, 2.0)), 7);
+    }
+
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    ui.scope_builder(egui::UiBuilder::new().max_rect(area.with_max_x(area.right() - 20.0)).layout(layout), |ui| {
+        left(ui);
+        let used = ui.min_rect().width();
+        ui.add_space((LEFT - used).max(4.0));
+        if is_cycle {
+            const MOST: usize = 5;
+            for step in action.steps.iter().take(MOST) {
+                icons::action_in(ui, step);
+            }
+            if action.steps.len() > MOST {
+                ui.label(format!("+{}", action.steps.len() - MOST));
+            }
+        } else {
+            icons::action_in(ui, action);
+            ui.add(egui::Label::new(text).truncate());
+        }
+    });
+
+    // Points down while the row is closed, and up while it is open
+    let turn = 1.0 - 2.0 * ui.ctx().animate_bool(response.id.with("open"), open);
+    let c = egui::pos2(area.right() - 7.0, area.center().y);
+    let arrow = [vec2(-4.0, -2.0 * turn), vec2(0.0, 2.0 * turn), vec2(4.0, -2.0 * turn)].map(|v| c + v).to_vec();
+    ui.painter().add(egui::Shape::line(arrow, egui::Stroke::new(1.6, ink.gamma_multiply(0.6))));
+    response.clicked()
+}
+
+/// The part below an open row.
+fn tray(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
+    egui::Frame::new()
+        .fill(Color32::from_black_alpha(if ui.visuals().dark_mode { 70 } else { 10 }))
+        .corner_radius(8)
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            contents(ui);
+        });
+}
+
+/// A button that stays in the background until it is pointed at.
+fn quiet_button(ui: &mut Ui, text: &str) -> egui::Response {
+    ui.add(egui::Button::new(RichText::new(text)).frame_when_inactive(false))
+}
+
+/// A small cross to take something out of a list.
+fn cross(ui: &mut Ui, name: &str) -> bool {
+    let (area, response) = ui.allocate_exact_size(vec2(24.0, 24.0), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    let ink = ui.visuals().text_color();
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    ui.painter().rect_filled(area, 6, ink.gamma_multiply(0.10 * hover));
+    if response.has_focus() {
+        focus_ring(ui, area, 6);
+    }
+    let (c, pen) = (area.center(), egui::Stroke::new(1.5, ink.gamma_multiply(0.55 + 0.45 * hover)));
+    ui.painter().line_segment([c - vec2(3.5, 3.5), c + vec2(3.5, 3.5)], pen);
+    ui.painter().line_segment([c - vec2(3.5, -3.5), c + vec2(3.5, -3.5)], pen);
+    response.on_hover_text(name).clicked()
+}
+
 /// Lets a person pick an action from grouped menus.
-fn action_picker(ui: &mut Ui, action: &mut Action, allow_cycle: bool) {
-    let name = if action.direction == Direction::Cycle { "Cycle".into() } else { action.label() };
-    ui.menu_button(name, |ui| {
+fn action_picker(ui: &mut Ui, action: &mut Action) {
+    ui.menu_button(action.label(), |ui| {
         let mut picked = None;
         for (group, directions) in GROUPS {
             ui.menu_button(*group, |ui| {
@@ -885,19 +1122,10 @@ fn action_picker(ui: &mut Ui, action: &mut Action, allow_cycle: bool) {
         if ui.button(Direction::Custom.label()).clicked() {
             picked = Some(Direction::Custom);
         }
-        if allow_cycle && ui.button(Direction::Cycle.label()).clicked() {
-            picked = Some(Direction::Cycle);
-        }
-        match picked {
-            // Keeps the current action as the first step
-            Some(Direction::Cycle) if action.direction != Direction::Cycle => {
-                let first = action.clone();
-                *action = Action { steps: vec![first], ..Direction::Cycle.into() };
+        if let Some(d) = picked {
+            if d != action.direction {
+                *action = d.into();
             }
-            Some(d) if d != action.direction => *action = d.into(),
-            _ => {}
-        }
-        if picked.is_some() {
             ui.close();
         }
     });
@@ -914,39 +1142,49 @@ fn custom_size(ui: &mut Ui, size: &mut CustomSize) {
     });
 }
 
+/// Changes an action, or the steps of a cycle.
 fn action_editor(ui: &mut Ui, action: &mut Action) {
-    ui.vertical(|ui| {
-        ui.horizontal(|ui| {
-            icons::action_in(ui, action);
-            action_picker(ui, action, true);
-            if let Some(size) = &mut action.custom {
-                custom_size(ui, size);
+    let is_cycle = action.direction == Direction::Cycle;
+    let steps = if is_cycle { &mut action.steps } else { std::slice::from_mut(&mut *action) };
+    let many = steps.len() > 1;
+    let mut remove = None;
+    for (i, step) in steps.iter_mut().enumerate() {
+        ui.push_id(i, |ui| {
+            ui.horizontal(|ui| {
+                let name = if is_cycle { format!("Step {}", i + 1) } else { "Action".into() };
+                cell(ui, &name, 52.0);
+                icons::action_in(ui, step);
+                action_picker(ui, step);
+                if many {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if cross(ui, "Remove this step") {
+                            remove = Some(i);
+                        }
+                    });
+                }
+            });
+            if let Some(size) = &mut step.custom {
+                ui.horizontal(|ui| {
+                    ui.add_space(60.0);
+                    custom_size(ui, size);
+                });
             }
         });
-        if action.direction != Direction::Cycle {
-            return;
+    }
+    if let Some(i) = remove {
+        action.steps.remove(i);
+        // A cycle with one step is the same as the step itself
+        if let [only] = action.steps.as_slice() {
+            *action = only.clone();
         }
-        let mut remove = None;
-        let only_one = action.steps.len() == 1;
-        for (i, step) in action.steps.iter_mut().enumerate() {
-            ui.push_id(i, |ui| {
-                ui.horizontal(|ui| {
-                    icons::action_in(ui, step);
-                    action_picker(ui, step, false);
-                    if let Some(size) = &mut step.custom {
-                        custom_size(ui, size);
-                    }
-                    if !only_one && ui.small_button("Remove").clicked() {
-                        remove = Some(i);
-                    }
-                });
-            });
+        return;
+    }
+    let hint = if is_cycle { "+  Add a step" } else { "+  Add a step for when you repeat it" };
+    if quiet_button(ui, hint).clicked() {
+        if !is_cycle {
+            let first = action.clone();
+            *action = Action { steps: vec![first], ..Direction::Cycle.into() };
         }
-        if let Some(i) = remove {
-            action.steps.remove(i);
-        }
-        if ui.small_button("Add a step").clicked() {
-            action.steps.push(Direction::Maximize.into());
-        }
-    });
+        action.steps.push(Direction::Maximize.into());
+    }
 }

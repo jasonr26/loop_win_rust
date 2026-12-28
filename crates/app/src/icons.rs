@@ -148,12 +148,3 @@ pub fn action_in(ui: &mut Ui, what: &Action) {
     let accent = ui.visuals().selection.bg_fill;
     action(ui.painter(), area, what, ui.visuals().weak_text_color(), accent);
 }
-
-/// The app's own icon: a ring with its right side lit.
-pub fn app(painter: &egui::Painter, c: Pos2, radius: f32, accent: Color32, ink: Color32) {
-    let thickness = radius * 0.44;
-    let middle = radius - thickness / 2.0;
-    painter.circle_stroke(c, middle, Stroke::new(thickness, ink));
-    let points = (0..=20).map(|i| (i as f32 / 20.0 - 0.5) * TAU / 4.0).map(|a| c + vec2(a.cos(), a.sin()) * middle);
-    painter.add(egui::Shape::line(points.collect(), Stroke::new(thickness, accent)));
-}

@@ -30,7 +30,13 @@ static JOBS: LazyLock<Mutex<Sender<Job>>> = LazyLock::new(|| {
     let (sender, receiver) = channel::<Job>();
     std::thread::Builder::new()
         .name("mover".into())
-        .spawn(move || receiver.into_iter().for_each(|job| run(&job)))
+        .spawn(move || {
+            for job in receiver {
+                if run(&job) {
+                    shared::count(job.action.direction);
+                }
+            }
+        })
         .expect("could not start a thread");
     Mutex::new(sender)
 });
@@ -50,33 +56,34 @@ pub fn focus(window: HWND) {
     }
 }
 
-fn run(job: &Job) {
+/// Returns whether it worked.
+fn run(job: &Job) -> bool {
     let window = job.window as HWND;
     // SAFETY: a stale window handle only makes these calls fail
     unsafe {
         if IsWindow(window) == 0 {
-            return;
+            return false;
         }
         match job.action.direction {
             Minimize => {
                 ShowWindowAsync(window, SW_MINIMIZE);
-                return;
+                return true;
             }
             Close => {
                 PostMessageW(window, WM_SYSCOMMAND, SC_CLOSE as usize, 0);
-                return;
+                return true;
             }
             MinimizeOthers => {
                 for other in win::ordinary_windows().into_iter().filter(|&w| w != window) {
                     ShowWindowAsync(other, SW_MINIMIZE);
                 }
-                return;
+                return true;
             }
             _ => {}
         }
         if IsHungAppWindow(window) != 0 {
             shared::notify("That window isn't responding, so it couldn't be moved.");
-            return;
+            return false;
         }
         SetLastError(0);
     }
@@ -96,12 +103,13 @@ fn run(job: &Job) {
     // SAFETY: always safe to call
     if !moved && unsafe { GetLastError() } == ERROR_ACCESS_DENIED {
         shared::notify("That window runs as administrator, so LoopWin can only move it if it does too.");
-        return;
+        return false;
     }
     shared::history().add(job.window, job.before, &job.action, win::placement(window));
     if job.focus {
         focus(window);
     }
+    moved
 }
 
 fn can_maximize(window: HWND) -> bool {

@@ -212,6 +212,7 @@ mod windows {
         std::fs::create_dir_all(folder.join("LoopWin")).unwrap();
         let settings = r#"{ "click_trigger": "F13", "hold_trigger": "Right Ctrl", "excluded_apps": [] }"#;
         std::fs::write(folder.join("LoopWin").join("settings.json"), settings).unwrap();
+        let _ = std::fs::remove_file(folder.join("LoopWin").join("usage.json"));
         let child = Command::new(program).arg("--background").env("APPDATA", folder).spawn().expect("could not start");
         wait(1200);
         child
@@ -354,6 +355,13 @@ mod windows {
             format!(": {:?}", edges(window)),
         );
         c.check("other windows never move", edges(other) == before, String::new());
+        let usage = std::env::temp_dir().join("loopwin-e2e").join("LoopWin").join("usage.json");
+        let usage = std::fs::read_to_string(usage).unwrap_or_default();
+        c.check(
+            "each placed window is counted, and nothing else",
+            usage.contains("\"total\": 8,"),
+            format!(": {usage}"),
+        );
         let running = matches!(program.try_wait(), Ok(None));
         c.check("the program is still running", running, String::new());
         let _ = program.kill();

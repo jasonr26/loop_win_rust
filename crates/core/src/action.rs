@@ -115,6 +115,10 @@ directions! {
 use Direction::*;
 
 impl Direction {
+    pub fn all() -> impl Iterator<Item = Direction> {
+        GROUPS.iter().flat_map(|(_, d)| *d).copied().chain([Custom])
+    }
+
     /// Where simple snapping actions land, as fractions of the usable screen area.
     pub fn fractions(self) -> Option<Rect> {
         const T: f64 = 1.0 / 3.0;

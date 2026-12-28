@@ -13,6 +13,9 @@ use crate::win;
 
 type Rgb = [u8; 3];
 
+/// For when Windows doesn't say.
+const DEFAULT: Rgb = [0, 120, 212];
+
 struct Wallpaper {
     file: PathBuf,
     changed: Option<SystemTime>,
@@ -23,7 +26,7 @@ struct Wallpaper {
 static WALLPAPER: Mutex<Option<Wallpaper>> = Mutex::new(None);
 
 pub fn paint(settings: &Settings) -> Paint {
-    let system = || win::system_accent().unwrap_or(settings.accent);
+    let system = || win::system_accent().unwrap_or(DEFAULT);
     let (start, second) = match settings.accent_source {
         AccentSource::Custom => (settings.accent, settings.gradient),
         AccentSource::Wallpaper => match lock(&WALLPAPER).as_ref().and_then(|w| w.colors) {

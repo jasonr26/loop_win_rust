@@ -341,6 +341,7 @@ impl App {
         if action.direction.moves_focus() {
             if let Some(next) = neighbor(window.id as HWND, action.direction) {
                 mover::focus(next);
+                shared::count(action.direction);
             }
             return;
         }

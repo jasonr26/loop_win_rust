@@ -1,12 +1,14 @@
 # LoopWin
 
+<img src="assets/icon.svg" width="96" alt="">
+
 Place windows on Windows with a radial menu, opened from any mouse button or key. It works like
 [Loop](https://github.com/MrKai77/Loop) for macOS.
 
 ![The radial menu, with a preview of where the window will go](docs/menu.png)
 
-The menu and the preview are frosted glass in the accent color of Windows, the colors of your wallpaper, or colors you
-pick. The settings show every change in a small live demo.
+The menu and the preview are frosted glass in the accent color of Windows, the colors of your wallpaper, a preset, or colors
+you pick. The settings show every change in a small live demo.
 
 ![The settings window with its live demo](docs/settings.png)
 
@@ -60,6 +62,7 @@ Put `loopwin.exe` in a folder of its own and start it. Windows may warn about an
 signed. To remove the app, turn off **Start with Windows**, quit it, then delete the file and `%APPDATA%\LoopWin`.
 
 It needs 64-bit Windows 10 or 11. It never connects to the internet, and it doesn't store or log what you type.
+It counts how often each action is used, shown under **About**. The numbers stay in `%APPDATA%\LoopWin\usage.json`.
 For the frosted glass it takes a small blurred picture of the screen when the menu opens. That picture stays in memory
 and is dropped when the menu closes. You can turn the glass off under **Colors**.
 

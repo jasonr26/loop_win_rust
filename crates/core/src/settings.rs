@@ -214,12 +214,16 @@ impl Settings {
     }
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
-        if let Some(folder) = path.parent() {
-            fs::create_dir_all(folder)?;
-        }
-        // Written on the side first, so a crash can't leave half a file
-        let temporary = path.with_extension("tmp");
-        fs::write(&temporary, self.to_json())?;
-        fs::rename(temporary, path)
+        write_file(path, &self.to_json())
     }
+}
+
+/// Writes on the side first, so a crash can't leave half a file.
+pub(crate) fn write_file(path: &Path, text: &str) -> io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let temporary = path.with_extension("tmp");
+    fs::write(&temporary, text)?;
+    fs::rename(temporary, path)
 }

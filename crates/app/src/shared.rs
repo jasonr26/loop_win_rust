@@ -4,10 +4,12 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, RwLock};
 
+use loopwin_core::action::Direction;
 use loopwin_core::input::TriggerKind;
 use loopwin_core::keys::Chord;
 use loopwin_core::session::History;
 use loopwin_core::settings::Settings;
+use loopwin_core::usage::Usage;
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
 /// Messages for the main window.
@@ -20,6 +22,7 @@ pub const WM_REFRESH: u32 = WM_APP + 5;
 static SETTINGS: LazyLock<RwLock<Arc<Settings>>> =
     LazyLock::new(|| RwLock::new(Arc::new(Settings::load(&settings_path()))));
 static HISTORY: LazyLock<Mutex<History>> = LazyLock::new(Mutex::default);
+static USAGE: LazyLock<Mutex<Usage>> = LazyLock::new(|| Mutex::new(Usage::load(&usage_path())));
 static NOTICES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static MAIN_WINDOW: AtomicIsize = AtomicIsize::new(0);
 static UNSAVED: AtomicBool = AtomicBool::new(false);
@@ -33,6 +36,24 @@ pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub fn settings_path() -> PathBuf {
     let folder = std::env::var_os("APPDATA").map_or_else(std::env::temp_dir, PathBuf::from);
     folder.join("LoopWin").join("settings.json")
+}
+
+fn usage_path() -> PathBuf {
+    settings_path().with_file_name("usage.json")
+}
+
+pub fn usage() -> Usage {
+    lock(&USAGE).clone()
+}
+
+/// Counts an action that was carried out.
+pub fn count(action: Direction) {
+    let mut usage = lock(&USAGE);
+    usage.add(action);
+    // It is only a number for fun, so a full disk is no reason to bother anyone
+    let _ = usage.save(&usage_path());
+    drop(usage);
+    crate::ui::refresh();
 }
 
 pub fn settings() -> Arc<Settings> {
