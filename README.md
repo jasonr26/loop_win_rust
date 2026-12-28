@@ -12,6 +12,9 @@ you pick. The settings show every change in a small live demo.
 
 ![The settings window with its live demo](docs/settings.png)
 
+LoopWin is written in [Rust](https://www.rust-lang.org), from the mouse and keyboard handling to the drawing of the menu
+and the settings window. It is one program file that needs nothing else installed.
+
 LoopWin is a separate project. The authors of Loop don't make or endorse it.
 
 ## Use it

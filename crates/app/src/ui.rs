@@ -680,6 +680,14 @@ impl App {
             }
             ui.label(RichText::new("Counted since version 0.3, and kept only on this PC.").weak());
         });
+        section(ui, "Built with Rust", "");
+        card(ui, |ui| {
+            ui.label(
+                "LoopWin is written in Rust, from the mouse and keyboard handling to the drawing of the menu and this \
+                 window. It is one program file that needs nothing else installed.",
+            );
+            ui.hyperlink_to("About Rust", "https://www.rust-lang.org");
+        });
         section(ui, "Credits", "");
         card(ui, |ui| {
             ui.label("Works like Loop for macOS by Kai Azim and contributors.");
