@@ -2,6 +2,8 @@
 
 <img src="assets/icon.svg" width="96" alt="">
 
+**Window snapping, one flick away. Built in Rust.**
+
 Place windows on Windows with a radial menu, opened from any mouse button or key. It works like
 [Loop](https://github.com/MrKai77/Loop) for macOS.
 

@@ -648,8 +648,9 @@ impl App {
                 ui.image((icon.id(), vec2(72.0, 72.0)));
                 ui.add_space(6.0);
                 ui.vertical(|ui| {
-                    ui.add_space(12.0);
+                    ui.add_space(2.0);
                     ui.label(heading("LoopWin", 20.0));
+                    ui.label("Window snapping, one flick away. Built in Rust.");
                     ui.weak(concat!("Version ", env!("CARGO_PKG_VERSION")));
                 });
             });
