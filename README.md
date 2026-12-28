@@ -36,6 +36,8 @@ Get LoopWin from the [latest release](https://github.com/jasonr26/loop_win_rust/
 Both keep your settings in the same place, so you can switch between them. Windows may warn about an unknown publisher,
 because LoopWin isn't signed.
 
+LoopWin doesn't look for updates by itself. **See new versions** on its **About** page opens the list of releases.
+
 ## Get started
 
 The settings open when you start LoopWin. Later, click its icon next to the clock to open them.
@@ -77,6 +79,7 @@ Your trigger button stops doing its usual job. All other buttons work as before.
 - It counts how often you use each action, which you can see under **About**. The count stays on your PC.
 - For the frosted glass, it takes a small, blurred picture of the screen when the menu opens. The picture is never saved,
   and is gone when the menu closes. You can turn the glass off under **Colors**.
+- A problem report holds only the details that LoopWin shows you first, and you submit it yourself on GitHub.
 
 ## Limits
 
@@ -85,6 +88,14 @@ Your trigger button stops doing its usual job. All other buttons work as before.
 - Full-screen apps, such as games, are left alone unless you change that under **Behavior**.
 - Some features of Loop are missing: stashing windows, snapping by dragging, trackpad gestures, and control from other
   apps.
+
+## Something not working?
+
+Open the settings and choose **Report a problem** on the **About** page. LoopWin shows you the details that help to find
+the cause, such as your version of Windows and the buttons of your mouse. It then opens a report on GitHub with them filled
+in. You can change everything before you submit it, and nothing is public until you do.
+
+Ideas are welcome too, as an [issue](https://github.com/jasonr26/loop_win_rust/issues).
 
 ## Built in Rust
 
@@ -106,7 +117,7 @@ Python.
 | `crates/core` | Layouts, sizes, triggers, settings and the Logitech protocol. Test it on any system with `cargo test`. |
 | `crates/app` | The Windows app: mouse and keyboard, moving windows, drawing, and the settings window. |
 | `crates/e2e` | Tests the finished app with simulated input: `loopwin-e2e path\to\loopwin.exe`. |
-| `packaging` | The setup, and the script that makes both downloads. |
+| `packaging` | The setup, and the scripts that make both downloads and prepare a release. |
 
 ## Credits and license
 
