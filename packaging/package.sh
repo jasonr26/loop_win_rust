@@ -12,6 +12,11 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
 out=$PWD/dist
 files=$out/LoopWin
 
+if grep -qa 'VCRUNTIME140' "$exe"; then
+    echo "This loopwin.exe needs the Visual C++ runtime, so it wouldn't start on every PC." >&2
+    exit 1
+fi
+
 mkdir -p "$files"
 cp "$exe" "$files/loopwin.exe"
 cp LICENSE "$files/"

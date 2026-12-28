@@ -9,90 +9,108 @@ a side, and your window snaps into place. Inspired by [Loop](https://github.com/
 
 ![Two windows are placed with the radial menu: one on the left half, the other on the right half and then in the top right corner](docs/menu.gif)
 
-The menu and the preview are frosted glass in the accent color of Windows, the colors of your wallpaper, a preset, or colors
-you pick. The settings show every change in a small live demo.
+## Features
 
-![The settings window with its live demo](docs/settings.png)
+- **Radial menu.** Snap a window to any side or corner, or maximize it, with a flick of the mouse.
+- **Preview.** See where the window will land before you commit to it.
+- **Any trigger.** Use the middle, back or forward button, or any key. On many Logitech mice, hidden buttons such as mode
+  shift work too.
+- **Sizes.** Pick the same side again to go from half to a third to two thirds of the screen.
+- **Keyboard shortcuts.** Do it all without the mouse, and choose your own keys.
+- **Your colors.** Frosted glass in the colors of Windows, your wallpaper, one of 12 presets, or your own.
 
-LoopWin is written in [Rust](https://www.rust-lang.org), from the mouse and keyboard handling to the drawing of the menu
-and the settings window. It is one program file that needs nothing else installed.
+The settings show every change right away in a small demo.
 
-LoopWin is a separate project. The authors of Loop don't make or endorse it.
-
-## Use it
-
-1. Click your trigger once. A ring opens around the pointer.
-2. Move toward a side. A preview shows where the window will go. Stay near the middle to maximize.
-3. Click to place the window.
-
-You can also press the trigger, drag toward a side and let go in one motion.
-
-| While the menu is open | |
-| --- | --- |
-| Left click, or the trigger again | Place the window |
-| Mouse wheel | Go through the sizes: half, third, two thirds |
-| Arrow keys, Space, Enter, Z | Sides, maximize, center, undo |
-| Right click or Esc | Close the menu without moving anything |
-
-Holding **Right Ctrl** opens the menu too. Let go to place the window. Everything can be changed in the settings, which
-open from the icon next to the clock.
-
-## Pick your mouse button
-
-Open the settings, choose **Record** under **Open with one click**, and press the button.
-
-| Button | How it works |
-| --- | --- |
-| Middle, back, forward, or any key | Windows sees these, so they can be recorded right away. |
-| Hidden buttons on Logitech mice, such as mode shift or the gesture button | LoopWin reads them from the mouse over HID++. This is meant for any Logitech mouse that lets software take over its buttons, over Bluetooth, a receiver or a cable. |
-| Hidden buttons on other mice | Let the button press F13 in the app that came with the mouse, then record that. F13 to F24 are real keys that keyboards no longer have, so nothing else uses them. |
-
-A button used as the trigger stops doing its normal job. All other buttons are left alone.
+![The settings window, with a demo of the menu and the preview on the right](docs/settings.png)
 
 ## Install
 
-There are two downloads, and both keep their settings in the same place:
+LoopWin needs 64-bit Windows 10 or 11, and comes in two forms:
 
-- **`LoopWin-<version>-setup.exe`** installs it for your account, without administrator rights, and adds it to the Start menu.
-  To update, run a newer setup. To remove it, use **Installed apps** in the Windows settings.
-- **`LoopWin-<version>-portable.zip`** runs without installing. Extract the folder and start `loopwin.exe`. To remove it, turn
-  off **Start with Windows**, quit it, then delete the folder and `%APPDATA%\LoopWin`.
+- **Setup** (`LoopWin-<version>-setup.exe`) installs it for your account, without administrator rights, and adds it to the
+  Start menu. Run a newer setup to update. Remove it in the Windows settings, like any other app.
+- **Portable** (`LoopWin-<version>-portable.zip`) runs without installing. Extract it and start `loopwin.exe`. To remove
+  it, turn off **Start with Windows**, quit LoopWin, then delete its folder and `%APPDATA%\LoopWin`.
 
-Windows may warn about an unknown publisher, because the files aren't signed.
+Both keep your settings in the same place, so you can switch between them. Windows may warn about an unknown publisher,
+because LoopWin isn't signed.
 
-It needs 64-bit Windows 10 or 11. It never connects to the internet, and it doesn't store or log what you type.
-It counts how often each action is used, shown under **About**. The numbers stay in `%APPDATA%\LoopWin\usage.json`.
-For the frosted glass it takes a small blurred picture of the screen when the menu opens. That picture stays in memory
-and is dropped when the menu closes. You can turn the glass off under **Colors**.
+## Get started
+
+The settings open when you start LoopWin. Later, click its icon next to the clock to open them.
+
+First, pick your trigger. On the **Trigger** page, choose **Record** under **Open with one click**, then press a mouse
+button or key. Now try it:
+
+1. **Click** your trigger over a window. The menu opens around the pointer.
+2. **Flick** toward a side or a corner. Move just a little to maximize.
+3. **Click** again, and the window snaps into place.
+
+Or do it in one motion: press the trigger, flick, and let go.
+
+You can also hold **Right Ctrl**, then move the mouse or press an arrow key, and let go. This moves the window you are
+working in, and is ready to use without any setup.
+
+| While the menu is open | |
+| --- | --- |
+| Mouse wheel | Change the size |
+| Arrow keys | Pick a side, or press two for a corner |
+| Space | Maximize |
+| Enter | Center |
+| Z | Undo the last move |
+| Right click or Esc | Close the menu and leave the window alone |
+
+### Which buttons work
+
+| Button | How to use it |
+| --- | --- |
+| Middle, back, forward, or any key | Record it. |
+| Hidden buttons on a Logitech mouse, such as mode shift or the gesture button | Record it. LoopWin reads it from the mouse itself, over Bluetooth, a receiver or a cable, if the mouse lets software take over its buttons. |
+| Hidden buttons on other mice | In the app that came with your mouse, set the button to press F13. Then record it. Hardly any keyboard has an F13 key, so nothing else uses it. |
+
+Your trigger button stops doing its usual job. All other buttons work as before.
+
+## Privacy
+
+- LoopWin never connects to the internet, and doesn't store or log what you type.
+- It counts how often you use each action, which you can see under **About**. The count stays on your PC.
+- For the frosted glass, it takes a small, blurred picture of the screen when the menu opens. The picture is never saved,
+  and is gone when the menu closes. You can turn the glass off under **Colors**.
 
 ## Limits
 
-- Windows that run as administrator can only be moved if LoopWin runs as administrator too.
-- Some apps have a smallest size, so they can end up larger than the preview.
-- Loop features that are missing: stashing windows, snapping by dragging, trackpad gestures, and commands from other apps.
+- To move an app that runs as administrator, LoopWin has to run as administrator too.
+- Some apps can't get as small as the preview shows.
+- Full-screen apps, such as games, are left alone unless you change that under **Behavior**.
+- Some features of Loop are missing: stashing windows, snapping by dragging, trackpad gestures, and control from other
+  apps.
 
-## Build
+## Built in Rust
 
-With [Rust](https://rustup.rs) on Windows:
+LoopWin is written in [Rust](https://www.rust-lang.org), from the mouse and keyboard handling to the menu and the settings
+window. It is a single program that needs nothing else installed.
+
+To build it on Windows, install [Rust](https://rustup.rs) and run:
 
 ```
 cargo build --release -p loopwin
 ```
 
-From Linux, install `mingw-w64` and the `x86_64-pc-windows-gnu` target, then add `--target x86_64-pc-windows-gnu`.
-
-`packaging/package.sh path/to/loopwin.exe` makes both downloads in `dist`. It runs on Linux and needs `nsis`, `zip` and Python.
+On Linux, install `mingw-w64` and the Rust target `x86_64-pc-windows-gnu`, and add `--target x86_64-pc-windows-gnu`.
+There, `packaging/package.sh path/to/loopwin.exe` also makes the setup and the portable zip. It needs `nsis`, `zip` and
+Python.
 
 | Folder | What is in it |
 | --- | --- |
-| `crates/core` | Layouts, cycles, trigger logic, settings and HID++. Runs and is tested on any system with `cargo test`. |
-| `crates/app` | The Windows app: input hooks, moving windows, drawing and the settings window. |
-| `packaging` | The setup, and the script that makes the downloads. |
-| `crates/e2e` | Drives the finished app with simulated input: `loopwin-e2e path\to\loopwin.exe`. |
+| `crates/core` | Layouts, sizes, triggers, settings and the Logitech protocol. Test it on any system with `cargo test`. |
+| `crates/app` | The Windows app: mouse and keyboard, moving windows, drawing, and the settings window. |
+| `crates/e2e` | Tests the finished app with simulated input: `loopwin-e2e path\to\loopwin.exe`. |
+| `packaging` | The setup, and the script that makes both downloads. |
 
 ## Credits and license
 
-The behavior and the layouts follow [Loop](https://github.com/MrKai77/Loop) by Kai Azim and contributors.
-[Mouser](https://github.com/TomBadash/Mouser) showed which HID++ messages reach the hidden buttons.
+LoopWin follows the behavior and layouts of [Loop](https://github.com/MrKai77/Loop) by Kai Azim and contributors. It is a
+separate project, not made or endorsed by them. [Mouser](https://github.com/TomBadash/Mouser) showed how to reach the hidden
+buttons of Logitech mice.
 
 GPL-3.0-only, the same license as Loop. See [LICENSE](LICENSE).
