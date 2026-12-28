@@ -4,8 +4,8 @@
 
 **Window snapping, one flick away. Built in Rust.**
 
-Place windows on Windows with a radial menu, opened from any mouse button or key. It works like
-[Loop](https://github.com/MrKai77/Loop) for macOS.
+LoopWin makes window management on Windows simple and elegant. Open a radial menu with any mouse button or key, flick toward
+a side, and your window snaps into place. Inspired by [Loop](https://github.com/MrKai77/Loop) for macOS.
 
 ![Two windows are placed with the radial menu: one on the left half, the other on the right half and then in the top right corner](docs/menu.gif)
 
