@@ -18,3 +18,23 @@ jobs:
         with:
           name: loopwin
           path: target/release/loopwin.exe
+
+  package:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: loopwin
+          path: build
+      - run: sudo apt-get update && sudo apt-get install -y nsis
+      - run: packaging/package.sh build/loopwin.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LoopWin-setup
+          path: dist/*-setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LoopWin-portable
+          path: dist/*-portable.zip

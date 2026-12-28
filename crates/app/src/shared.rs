@@ -18,6 +18,8 @@ pub const WM_TRAY: u32 = WM_APP + 2;
 pub const WM_OPEN_SETTINGS: u32 = WM_APP + 3;
 pub const WM_NOTICE: u32 = WM_APP + 4;
 pub const WM_REFRESH: u32 = WM_APP + 5;
+/// Sent by the setup, so it can replace the program. Its number is also in `packaging/setup.nsi`.
+pub const WM_QUIT_APP: u32 = WM_APP + 6;
 
 static SETTINGS: LazyLock<RwLock<Arc<Settings>>> =
     LazyLock::new(|| RwLock::new(Arc::new(Settings::load(&settings_path()))));

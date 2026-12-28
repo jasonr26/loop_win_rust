@@ -22,7 +22,7 @@ use crate::motion::Look;
 use crate::mover::{self, Job};
 use crate::overlay::Overlay;
 use crate::paint::Icon;
-use crate::shared::{self, PAUSED, WM_INPUT_EVENTS, WM_NOTICE, WM_OPEN_SETTINGS, WM_REFRESH, WM_TRAY};
+use crate::shared::{self, PAUSED, WM_INPUT_EVENTS, WM_NOTICE, WM_OPEN_SETTINGS, WM_QUIT_APP, WM_REFRESH, WM_TRAY};
 use crate::tray::{Choice, Tray};
 use crate::win::{self, wide};
 use crate::{accent, hid, hooks, startup, ui};
@@ -105,6 +105,7 @@ unsafe extern "system" fn window_procedure(window: HWND, message: u32, wparam: W
     let put = |message, lparam| INBOX.with_borrow_mut(|i| i.push_back((message, lparam)));
     match message {
         WM_INPUT_EVENTS | WM_TRAY | WM_OPEN_SETTINGS | WM_NOTICE | WM_REFRESH => put(message, lparam),
+        WM_QUIT_APP | WM_CLOSE => put(WM_QUIT_APP, 0),
         WM_WTSSESSION_CHANGE => put(WM_REFRESH, 0),
         WM_POWERBROADCAST if wparam as u32 == PBT_APMRESUMEAUTOMATIC => put(WM_REFRESH, 0),
         WM_ENDSESSION if wparam != 0 => {
@@ -195,6 +196,7 @@ impl App {
             }
             WM_REFRESH => hooks::refresh(),
             WM_ADD_TRAY => self.tray.add(),
+            WM_QUIT_APP => self.quit(),
             WM_TRAY => match lparam as u32 {
                 WM_LBUTTONUP => ui::open(),
                 WM_RBUTTONUP => {
@@ -222,13 +224,15 @@ impl App {
                     self.tray.notify("Windows didn't allow changing which apps start with it.");
                 }
             }
-            Choice::Quit => {
-                self.tray.remove();
-                shared::save_settings();
-                hid::stop();
-                std::process::exit(0);
-            }
+            Choice::Quit => self.quit(),
         }
+    }
+
+    fn quit(&self) -> ! {
+        self.tray.remove();
+        shared::save_settings();
+        hid::stop();
+        std::process::exit(0);
     }
 
     fn on_event(&mut self, event: Event) {

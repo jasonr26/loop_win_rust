@@ -63,8 +63,14 @@ If recording doesn't notice the button, set it to the custom shortcut `f13` in M
 
 ## Install
 
-Put `loopwin.exe` in a folder of its own and start it. Windows may warn about an unknown publisher, because the file isn't
-signed. To remove the app, turn off **Start with Windows**, quit it, then delete the file and `%APPDATA%\LoopWin`.
+There are two downloads, and both keep their settings in the same place:
+
+- **`LoopWin-<version>-setup.exe`** installs it for your account, without administrator rights, and adds it to the Start menu.
+  To update, run a newer setup. To remove it, use **Installed apps** in the Windows settings.
+- **`LoopWin-<version>-portable.zip`** runs without installing. Extract the folder and start `loopwin.exe`. To remove it, turn
+  off **Start with Windows**, quit it, then delete the folder and `%APPDATA%\LoopWin`.
+
+Windows may warn about an unknown publisher, because the files aren't signed.
 
 It needs 64-bit Windows 10 or 11. It never connects to the internet, and it doesn't store or log what you type.
 It counts how often each action is used, shown under **About**. The numbers stay in `%APPDATA%\LoopWin\usage.json`.
@@ -87,10 +93,13 @@ cargo build --release -p loopwin
 
 From Linux, install `mingw-w64` and the `x86_64-pc-windows-gnu` target, then add `--target x86_64-pc-windows-gnu`.
 
+`packaging/package.sh path/to/loopwin.exe` makes both downloads in `dist`. It runs on Linux and needs `nsis`, `zip` and Python.
+
 | Folder | What is in it |
 | --- | --- |
 | `crates/core` | Layouts, cycles, trigger logic, settings and HID++. Runs and is tested on any system with `cargo test`. |
 | `crates/app` | The Windows app: input hooks, moving windows, drawing and the settings window. |
+| `packaging` | The setup, and the script that makes the downloads. |
 | `crates/e2e` | Drives the finished app with simulated input: `loopwin-e2e path\to\loopwin.exe`. |
 
 ## Credits and license
