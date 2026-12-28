@@ -14,6 +14,7 @@ use loopwin_core::settings::{
 use winit::platform::windows::EventLoopBuilderExtWindows;
 
 use crate::demo::Demo;
+use crate::glass::{self, Kind, on_glass};
 use crate::paint::Paint;
 use crate::shared::{self, lock};
 use crate::{accent, hid, hooks, icons, startup, win};
@@ -116,17 +117,26 @@ fn style(ctx: &egui::Context) {
     }
     ctx.all_styles_mut(|s| {
         s.spacing.item_spacing = egui::vec2(8.0, 8.0);
-        s.spacing.button_padding = egui::vec2(10.0, 5.0);
+        s.spacing.button_padding = egui::vec2(12.0, 5.0);
+        // Fades to a flat color, and there is none behind the glass
+        s.spacing.scroll.fade.strength = 0.0;
         s.spacing.interact_size.y = 26.0;
-        s.spacing.slider_width = 150.0;
         s.interaction.selectable_labels = false;
-        s.visuals.slider_trailing_fill = true;
-        s.visuals.handle_shape = egui::style::HandleShape::Circle;
-        let text = if s.visuals.dark_mode { 205 } else { 45 };
+        let dark = s.visuals.dark_mode;
+        let text = if dark { 225 } else { 35 };
+        s.visuals.weak_text_color = Some(if dark { Color32::from_gray(172) } else { Color32::from_gray(82) });
+        s.visuals.menu_corner_radius = egui::CornerRadius::same(12);
+        let (fill, edge) = if dark {
+            (Color32::from_rgba_unmultiplied(44, 45, 54, 246), Color32::from_white_alpha(38))
+        } else {
+            (Color32::from_rgba_unmultiplied(250, 251, 254, 246), Color32::from_black_alpha(24))
+        };
+        s.visuals.window_fill = fill;
+        s.visuals.window_stroke = egui::Stroke::new(1.0, edge);
         let w = &mut s.visuals.widgets;
         w.noninteractive.fg_stroke.color = Color32::from_gray(text);
         for state in [&mut w.noninteractive, &mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] {
-            state.corner_radius = egui::CornerRadius::same(7);
+            state.corner_radius = egui::CornerRadius::same(9);
         }
         for (text, size) in [
             (egui::TextStyle::Body, 14.0),
@@ -253,7 +263,7 @@ impl App {
                     _ => "Press the mouse button or keys now",
                 };
                 ui.label(RichText::new(hint).strong().color(ui.visuals().hyperlink_color));
-                if ui.button("Cancel").clicked() {
+                if button(ui, "Cancel").clicked() {
                     self.stop_recording();
                 }
                 return;
@@ -263,10 +273,10 @@ impl App {
             } else {
                 keycaps(ui, keys);
             }
-            if ui.button(if keys.is_empty() { "Record" } else { "Change" }).clicked() {
+            if button(ui, if keys.is_empty() { "Record" } else { "Change" }).clicked() {
                 self.record(slot);
             }
-            if !keys.is_empty() && !matches!(slot, Slot::Keybind(_)) && ui.button("Clear").clicked() {
+            if !keys.is_empty() && !matches!(slot, Slot::Keybind(_)) && button(ui, "Clear").clicked() {
                 cleared = true;
             }
         });
@@ -373,7 +383,7 @@ impl App {
         });
         self.demo.focus(pointed);
         ui.add_space(8.0);
-        if ui.button("Restore default actions").clicked() {
+        if button(ui, "Restore default actions").clicked() {
             self.open_row = None;
             self.settings.menu_actions = default_menu_actions();
         }
@@ -401,11 +411,7 @@ impl App {
 
         section(ui, "Animation", "How the preview and the menu move.");
         card(ui, |ui| {
-            ui.horizontal(|ui| {
-                for a in Animation::ALL {
-                    ui.selectable_value(&mut s.animation, a, format!("{a:?}"));
-                }
-            });
+            segments(ui, &Animation::ALL.map(|a| (a, format!("{a:?}"))), &mut s.animation);
         });
     }
 
@@ -508,12 +514,12 @@ impl App {
         }
         ui.add_space(8.0);
         ui.horizontal(|ui| {
-            if ui.button("Add a shortcut").clicked() {
+            if button(ui, "Add a shortcut").clicked() {
                 self.settings.keybinds.push(Keybind { keys: String::new(), action: Direction::Maximize.into() });
                 self.open_row = Some(self.settings.keybinds.len() - 1);
                 self.record(Slot::Keybind(self.settings.keybinds.len() - 1));
             }
-            if ui.button("Restore defaults").clicked() {
+            if button(ui, "Restore defaults").clicked() {
                 self.stop_recording();
                 self.open_row = None;
                 self.settings.keybinds = default_keybinds();
@@ -557,7 +563,7 @@ impl App {
             let mut remove = None;
             for (i, app) in s.excluded_apps.iter().enumerate() {
                 line(ui);
-                if row(ui, app, |ui| ui.button("Remove").clicked()) {
+                if row(ui, app, |ui| button(ui, "Remove").clicked()) {
                     remove = Some(i);
                 }
             }
@@ -566,26 +572,34 @@ impl App {
             }
             line(ui);
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.new_app).hint_text("game.exe").desired_width(130.0));
+                on_glass(ui, |ui| {
+                    let field =
+                        egui::TextEdit::singleline(&mut self.new_app).hint_text("game.exe").desired_width(130.0);
+                    ui.add(field.margin(egui::Margin::symmetric(12, 5)))
+                });
                 let mut add = |name: String| {
                     let name = name.trim().to_owned();
                     if !name.is_empty() && !s.excluded_apps.iter().any(|a| a.eq_ignore_ascii_case(&name)) {
                         s.excluded_apps.push(name);
                     }
                 };
-                if ui.button("Add").clicked() {
+                if button(ui, "Add").clicked() {
                     add(std::mem::take(&mut self.new_app));
                 }
-                ui.menu_button("Pick an open app", |ui| {
-                    let mut names: Vec<_> = win::ordinary_windows().into_iter().filter_map(win::program_name).collect();
-                    names.sort_by_key(|n| n.to_lowercase());
-                    names.dedup();
-                    for name in names {
-                        if ui.button(&name).clicked() {
-                            add(name);
-                            ui.close();
+                on_glass(ui, |ui| {
+                    ui.menu_button("Pick an open app", |ui| {
+                        let mut names: Vec<_> =
+                            win::ordinary_windows().into_iter().filter_map(win::program_name).collect();
+                        names.sort_by_key(|n| n.to_lowercase());
+                        names.dedup();
+                        for name in names {
+                            if ui.button(&name).clicked() {
+                                add(name);
+                                ui.close();
+                            }
                         }
-                    }
+                    })
+                    .response
                 });
             });
         });
@@ -692,13 +706,22 @@ impl eframe::App for App {
         visuals.selection.bg_fill = Color32::from_rgb(r, g, b);
         visuals.selection.stroke.color = readable_on(start);
 
-        let side = if ui.visuals().dark_mode { Color32::from_gray(22) } else { Color32::from_rgb(238, 239, 243) };
-        let side = egui::Frame::new().fill(side).inner_margin(egui::Margin::symmetric(10, 6));
+        glass::Scene::new(ui.max_rect(), accent::paint(&self.settings), ui.visuals().dark_mode).paint(ui);
+
         let wide = ui.available_width() > 860.0;
-        egui::Panel::left("pages").exact_size(178.0).resizable(false).frame(side).show(ui, |ui| self.sidebar(ui));
+        // The sidebar floats above the light
+        let side = egui::Frame::new().inner_margin(egui::Margin { left: 20, right: 10, top: 14, bottom: 14 });
+        egui::Panel::left("pages").exact_size(196.0).resizable(false).show_separator_line(false).frame(side).show(
+            ui,
+            |ui| {
+                let area = ui.max_rect().expand2(vec2(10.0, 4.0));
+                ui.painter().add(glass::pane(ui, area, 18.0, Kind::Panel, None, 1.0));
+                self.sidebar(ui);
+            },
+        );
         if wide {
-            let space = egui::Frame::new().fill(ui.visuals().panel_fill).inner_margin(12);
-            let width = (ui.available_width() - 440.0).clamp(300.0, 560.0);
+            let space = egui::Frame::new().inner_margin(10);
+            let width = (ui.available_width() - 440.0).clamp(290.0, 560.0);
             egui::Panel::right("demo")
                 .exact_size(width)
                 .resizable(false)
@@ -706,12 +729,7 @@ impl eframe::App for App {
                 .frame(space)
                 .show(ui, |ui| self.demo.show(ui, &self.settings));
         }
-        let body = egui::Frame::new().fill(ui.visuals().panel_fill).inner_margin(egui::Margin {
-            left: 18,
-            right: 10,
-            top: 14,
-            bottom: 0,
-        });
+        let body = egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 6, top: 14, bottom: 0 });
         egui::CentralPanel::default().frame(body).show(ui, |ui| {
             let name = PAGES.iter().flat_map(|(_, pages)| *pages).find(|(p, _)| *p == self.page).map_or("", |p| p.1);
             ui.horizontal(|ui| {
@@ -720,7 +738,10 @@ impl eframe::App for App {
                 ui.heading(name);
             });
             egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink(false).show(ui, |ui| {
-                ui.set_max_width((ui.available_width() - 12.0).min(620.0));
+                // Room for the shadows of the cards
+                let width = (ui.available_width() - 14.0).min(620.0);
+                ui.set_max_width(width + 4.0);
+                ui.spacing_mut().item_spacing.y = 8.0;
                 match self.page {
                     Page::Colors => self.colors_page(ui),
                     Page::Menu => self.menu_page(ui),
@@ -768,22 +789,18 @@ fn section(ui: &mut Ui, title: &str, text: &str) {
     }
 }
 
-/// A rounded box as wide as the page.
+/// A pane of glass as wide as the page.
 fn card(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
-    let (fill, edge) = if ui.visuals().dark_mode {
-        (Color32::from_rgb(38, 38, 42), Color32::from_white_alpha(14))
-    } else {
-        (Color32::WHITE, Color32::from_black_alpha(18))
-    };
-    egui::Frame::new()
-        .fill(fill)
-        .stroke(egui::Stroke::new(1.0, edge))
-        .corner_radius(10)
-        .inner_margin(egui::Margin::symmetric(12, 9))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            contents(ui);
-        });
+    let behind = ui.painter().add(egui::Shape::Noop);
+    let frame = egui::Frame::new().inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        contents(ui);
+    });
+    ui.painter().set(behind, glass::pane(ui, frame.response.rect, 16.0, Kind::Panel, None, 1.0));
+}
+
+fn button(ui: &mut Ui, text: &str) -> egui::Response {
+    on_glass(ui, |ui| ui.button(text))
 }
 
 fn line(ui: &mut Ui) {
@@ -802,22 +819,69 @@ fn row<R>(ui: &mut Ui, label: &str, control: impl FnOnce(&mut Ui) -> R) -> R {
 
 fn toggle(ui: &mut Ui, label: &str, on: &mut bool) -> bool {
     row(ui, label, |ui| {
-        let (area, response) = ui.allocate_exact_size(vec2(38.0, 22.0), egui::Sense::click());
+        let (area, response) = ui.allocate_exact_size(vec2(48.0, 24.0), egui::Sense::click());
         if response.clicked() {
             *on = !*on;
         }
         let on = *on;
         response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Switch, true, on, label));
         let t = ui.ctx().animate_bool_responsive(response.id, on);
-        let off = ui.visuals().text_color().gamma_multiply(0.25);
-        ui.painter().rect_filled(area, 11, off.lerp_to_gamma(ui.visuals().selection.bg_fill, t));
-        let x = egui::lerp(area.left() + 11.0..=area.right() - 11.0, t);
-        ui.painter().circle_filled(egui::pos2(x, area.center().y), 8.0, Color32::WHITE);
+        groove(ui, area, 1.0 - t);
+        ui.painter().rect_filled(area, 12, ui.visuals().selection.bg_fill.gamma_multiply(t));
+        // The knob clears up while it slides or is held
+        let held = ui.ctx().animate_bool(response.id.with("held"), response.is_pointer_button_down_on());
+        let clear = held.max(1.0 - (2.0 * t - 1.0).abs());
+        let x = egui::lerp(area.left() + 16.5..=area.right() - 16.5, t);
+        knob(ui, egui::pos2(x, area.center().y), vec2(29.0, 20.0) + vec2(5.0, 4.0) * held, clear);
         if response.has_focus() {
-            focus_ring(ui, area.expand(2.0), 13);
+            focus_ring(ui, area.expand(2.5), 14);
         }
         response.clicked()
     })
+}
+
+/// The empty part of a toggle or a slider, pressed into the glass.
+fn groove(ui: &Ui, area: egui::Rect, presence: f32) {
+    let ink = ui.visuals().text_color();
+    ui.painter().rect_filled(area, area.height() / 2.0, ink.gamma_multiply(0.15 * presence));
+}
+
+/// What slides in a toggle or a slider: white at rest, and clear while it is held.
+fn knob(ui: &Ui, center: egui::Pos2, size: egui::Vec2, clear: f32) {
+    let area = egui::Rect::from_center_size(center, size);
+    let radius = size.y / 2.0;
+    ui.painter().add(glass::pane(ui, area, radius, Kind::Lens, None, clear));
+    ui.painter().add(glass::pane(ui, area, radius, Kind::Knob, None, 1.0 - clear));
+}
+
+/// A few choices next to each other, with glass on the current one.
+fn segments<T: PartialEq + Copy>(ui: &mut Ui, choices: &[(T, String)], current: &mut T) {
+    let (whole, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), egui::Sense::hover());
+    groove(ui, whole, 0.55);
+    let inside = whole.shrink(3.0);
+    let width = inside.width() / choices.len() as f32;
+    let part = |i: f32| egui::Rect::from_min_size(inside.min + vec2(width * i, 0.0), vec2(width, inside.height()));
+    let mut parts = Vec::new();
+    for (i, (value, name)) in choices.iter().enumerate() {
+        let clicks = ui.interact(part(i as f32), response.id.with(i), egui::Sense::click());
+        if clicks.clicked() {
+            *current = *value;
+        }
+        parts.push((clicks, name, *value));
+    }
+    let chosen = parts.iter().position(|(_, _, v)| v == current).unwrap_or(0);
+    let at = ui.ctx().animate_value_with_time(response.id, chosen as f32, 0.16);
+    ui.painter().add(glass::pane(ui, part(at), inside.height() / 2.0, Kind::Control, None, 1.0));
+    for (i, (clicks, name, _)) in parts.into_iter().enumerate() {
+        clicks.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, i == chosen, name));
+        if clicks.has_focus() {
+            focus_ring(ui, clicks.rect, 13);
+        }
+        let strong = i == chosen || clicks.hovered();
+        let color = if strong { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        ui.painter().text(clicks.rect.center(), egui::Align2::CENTER_CENTER, name, font, color);
+    }
 }
 
 fn focus_ring(ui: &Ui, area: egui::Rect, radius: u8) {
@@ -829,10 +893,13 @@ fn page_button(ui: &mut Ui, page: Page, name: &str, selected: bool) -> bool {
     let (area, response) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, name));
     let hover = ui.ctx().animate_bool(response.id, response.hovered());
-    let strength = if selected { 0.13 } else { 0.07 * hover };
-    ui.painter().rect_filled(area, 8, ui.visuals().text_color().gamma_multiply(strength));
+    if selected {
+        ui.painter().add(glass::pane(ui, area, 17.0, Kind::Control, None, 1.0));
+    } else {
+        ui.painter().rect_filled(area, 17, ui.visuals().text_color().gamma_multiply(0.06 * hover));
+    }
     if response.has_focus() {
-        focus_ring(ui, area, 8);
+        focus_ring(ui, area, 17);
     }
     let icon = egui::Rect::from_center_size(egui::pos2(area.left() + 19.0, area.center().y), vec2(23.0, 23.0));
     icons::page(ui.painter(), icon, page);
@@ -847,27 +914,15 @@ fn color_tile(ui: &mut Ui, width: f32, name: &str, colors: Paint, selected: bool
     let (area, response) = ui.allocate_exact_size(vec2(width, 92.0), egui::Sense::click());
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, name));
     let swatch = area.with_max_y(area.bottom() - 26.0);
-    let inner = swatch.shrink(4.0);
-    let mut mesh = egui::Mesh::default();
-    for (at, t) in
-        [(inner.left_top(), 0.0), (inner.right_top(), 0.5), (inner.right_bottom(), 1.0), (inner.left_bottom(), 0.5)]
-    {
-        let [r, g, b] = colors.at(t).map(|c| c as u8);
-        mesh.colored_vertex(at, Color32::from_rgb(r, g, b));
+    glass::blend(ui.painter(), swatch.shrink(4.0), 11.0, colors);
+    if selected || response.hovered() {
+        let pen = if selected {
+            egui::Stroke::new(2.5, ui.visuals().selection.bg_fill)
+        } else {
+            egui::Stroke::new(1.0, ui.visuals().text_color().gamma_multiply(0.4))
+        };
+        ui.painter().rect_stroke(swatch.shrink(1.0), 14, pen, egui::StrokeKind::Middle);
     }
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    ui.painter().add(mesh);
-    // Covers the square corners of the colors
-    let page = egui::Stroke::new(4.0, ui.visuals().panel_fill);
-    ui.painter().rect_stroke(inner, 7, page, egui::StrokeKind::Outside);
-    let edge = if selected {
-        egui::Stroke::new(2.5, ui.visuals().selection.bg_fill)
-    } else {
-        let strength = if response.hovered() { 0.4 } else { 0.15 };
-        egui::Stroke::new(1.0, ui.visuals().text_color().gamma_multiply(strength))
-    };
-    ui.painter().rect_stroke(swatch.shrink(1.5), 9, edge, egui::StrokeKind::Middle);
     if response.has_focus() {
         focus_ring(ui, area, 8);
     }
@@ -883,28 +938,8 @@ fn swatch(ui: &mut Ui, width: f32, name: &str, colors: Paint, selected: bool) ->
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, selected, name));
     let center = egui::pos2(area.center().x, area.top() + 21.0);
     let radius = 15.0 + 1.5 * ui.ctx().animate_bool(response.id, response.hovered());
-    const POINTS: u32 = 48;
-    let mut mesh = egui::Mesh::default();
-    let feather = 0.5 / ui.ctx().pixels_per_point();
-    let mut vertex = |x: f32, y: f32, radius: f32, opacity: f32| {
-        // From the top left to the bottom right
-        let [r, g, b] = colors.at((0.5 + (x + y) * 0.354) as f64).map(|c| c as u8);
-        mesh.colored_vertex(center + vec2(x, y) * radius, Color32::from_rgb(r, g, b).gamma_multiply(opacity));
-    };
-    vertex(0.0, 0.0, radius, 1.0);
-    for i in 0..POINTS {
-        let turn = std::f32::consts::TAU * i as f32 / POINTS as f32;
-        // Fades out over one pixel, so the edge looks smooth
-        vertex(turn.cos(), turn.sin(), radius - feather, 1.0);
-        vertex(turn.cos(), turn.sin(), radius + feather, 0.0);
-    }
-    for i in 0..POINTS {
-        let (a, b) = (1 + 2 * i, 1 + 2 * ((i + 1) % POINTS));
-        mesh.add_triangle(0, a, b);
-        mesh.add_triangle(a, a + 1, b);
-        mesh.add_triangle(a + 1, b, b + 1);
-    }
-    ui.painter().add(mesh);
+    let bead = egui::Rect::from_center_size(center, egui::Vec2::splat(2.0 * radius));
+    glass::blend(ui.painter(), bead, radius, colors);
     if selected {
         ui.painter().circle_stroke(center, radius + 3.0, egui::Stroke::new(2.0, ui.visuals().selection.bg_fill));
         let check = [vec2(-5.0, 0.5), vec2(-1.5, 4.0), vec2(5.5, -4.0)].map(|v| center + v).to_vec();
@@ -937,29 +972,22 @@ fn readable_on([r, g, b]: [u8; 3]) -> Color32 {
     if light > 150.0 { Color32::from_gray(20) } else { Color32::WHITE }
 }
 
-/// Draws keys as if they were cut out of a keyboard.
+/// Draws keys as small flat pieces of glass.
 fn keycaps(ui: &mut Ui, keys: &str) {
     let color = ui.visuals().strong_text_color();
-    let (side, top) = if ui.visuals().dark_mode {
-        (Color32::from_gray(24), Color32::from_gray(68))
-    } else {
-        (Color32::from_gray(190), Color32::from_gray(245))
-    };
     for key in keys.split(" + ") {
         let font = egui::TextStyle::Button.resolve(ui.style());
         let text = ui.painter().layout_no_wrap(key.to_owned(), font, color);
-        let size = vec2((text.size().x + 18.0).max(28.0), 27.0);
+        let size = vec2((text.size().x + 18.0).max(28.0), 26.0);
         let (area, response) = ui.allocate_exact_size(size, egui::Sense::hover());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, key));
-        ui.painter().rect_filled(area, 6, side);
-        let face = egui::Rect::from_min_max(area.min + vec2(1.0, 1.0), area.max - vec2(1.0, 3.0));
-        ui.painter().rect_filled(face, 5, top);
-        ui.painter().galley(face.center() - text.size() / 2.0, text, color);
+        ui.painter().add(glass::pane(ui, area, 8.0, Kind::Control, None, 1.0));
+        ui.painter().galley(area.center() - text.size() / 2.0, text, color);
     }
 }
 
 fn warn(ui: &mut Ui, text: &str) {
-    let color = if ui.visuals().dark_mode { Color32::from_rgb(255, 190, 90) } else { Color32::from_rgb(160, 85, 0) };
+    let color = if ui.visuals().dark_mode { Color32::from_rgb(255, 190, 90) } else { Color32::from_rgb(138, 66, 0) };
     ui.label(RichText::new(text).color(color));
 }
 
@@ -980,9 +1008,60 @@ fn slider<N: egui::emath::Numeric>(
     row(ui, label, |ui| {
         // From right to left: the number, then the slider
         let number = egui::DragValue::new(value).range(range.clone()).suffix(unit).max_decimals(0);
-        let typed = ui.add_sized([64.0, 24.0], number).changed();
-        ui.add(egui::Slider::new(value, range).show_value(false).step_by(1.0)).changed() || typed
+        let typed = on_glass(ui, |ui| ui.add_sized([64.0, 26.0], number)).changed();
+        ui.add_space(6.0);
+        slide(ui, label, value, range) || typed
     })
+}
+
+fn slide<N: egui::emath::Numeric>(ui: &mut Ui, label: &str, value: &mut N, range: std::ops::RangeInclusive<N>) -> bool {
+    const KNOB: egui::Vec2 = vec2(26.0, 18.0);
+    let (area, mut response) = ui.allocate_exact_size(vec2(150.0, 26.0), egui::Sense::click_and_drag());
+    let (low, high) = (range.start().to_f64(), range.end().to_f64());
+    let way = area.shrink2(vec2(KNOB.x / 2.0, 0.0));
+    let before = value.to_f64();
+    let mut now = before;
+    if let Some(p) = response.interact_pointer_pos() {
+        now = low + ((p.x - way.left()) / way.width()).clamp(0.0, 1.0) as f64 * (high - low);
+    }
+    if response.has_focus() {
+        let arrows = egui::EventFilter { horizontal_arrows: true, ..Default::default() };
+        ui.memory_mut(|m| m.set_focus_lock_filter(response.id, arrows));
+        let presses = |key| ui.input(|i| i.num_presses(key)) as f64;
+        now += presses(egui::Key::ArrowRight) - presses(egui::Key::ArrowLeft);
+    }
+    if now != before {
+        now = now.round().clamp(low, high);
+    }
+    let changed = now != before;
+    if changed {
+        *value = N::from_f64(now);
+        response.mark_changed();
+    }
+    response.widget_info(|| egui::WidgetInfo::slider(true, now, label));
+
+    let held = ui.ctx().animate_bool(response.id, response.is_pointer_button_down_on());
+    let x = way.left() + way.width() * ((now - low) / (high - low)) as f32;
+    let accent = ui.visuals().selection.bg_fill;
+    let track =
+        |height: f32| area.with_min_y(area.center().y - height / 2.0).with_max_y(area.center().y + height / 2.0);
+    let thin = track(6.0);
+    groove(ui, thin, 1.0);
+    ui.painter().rect_filled(thin.with_max_x(x.max(thin.left() + 6.0)), 3, accent);
+    let size = KNOB + vec2(10.0, 7.0) * held;
+    let center = egui::pos2(x, area.center().y);
+    if held > 0.0 {
+        // Seen through the knob, the track is larger
+        let lens = egui::Rect::from_center_size(center, size - vec2(6.0, 0.0));
+        let near = track(6.0 + 5.0 * held).intersect(lens);
+        groove(ui, near, held);
+        ui.painter().rect_filled(near.with_max_x(x), 4, accent.gamma_multiply(held));
+    }
+    knob(ui, center, size, held);
+    if response.has_focus() {
+        focus_ring(ui, egui::Rect::from_center_size(center, size).expand(3.0), 12);
+    }
+    changed
 }
 
 fn target_picker(ui: &mut Ui, id: &str, target: &mut Target) {
@@ -991,10 +1070,16 @@ fn target_picker(ui: &mut Ui, id: &str, target: &mut Target) {
         Target::Focused => "The window in use",
     };
     row(ui, "Moves", |ui| {
-        egui::ComboBox::from_id_salt(id).width(210.0).selected_text(name(*target)).show_ui(ui, |ui| {
-            for t in [Target::UnderPointer, Target::Focused] {
-                ui.selectable_value(target, t, name(t));
-            }
+        on_glass(ui, |ui| {
+            egui::ComboBox::from_id_salt(id)
+                .width(210.0)
+                .selected_text(name(*target))
+                .show_ui(ui, |ui| {
+                    for t in [Target::UnderPointer, Target::Focused] {
+                        ui.selectable_value(target, t, name(t));
+                    }
+                })
+                .response
         });
     });
 }
@@ -1072,9 +1157,9 @@ fn action_row(ui: &mut Ui, open: bool, name: &str, action: &Action, left: impl F
 /// The part below an open row.
 fn tray(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
     egui::Frame::new()
-        .fill(Color32::from_black_alpha(if ui.visuals().dark_mode { 70 } else { 10 }))
-        .corner_radius(8)
-        .inner_margin(egui::Margin::symmetric(10, 8))
+        .fill(Color32::from_black_alpha(if ui.visuals().dark_mode { 60 } else { 9 }))
+        .corner_radius(12)
+        .inner_margin(egui::Margin::symmetric(12, 10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             contents(ui);
@@ -1104,41 +1189,54 @@ fn cross(ui: &mut Ui, name: &str) -> bool {
 
 /// Lets a person pick an action from grouped menus.
 fn action_picker(ui: &mut Ui, action: &mut Action) {
-    ui.menu_button(action.label(), |ui| {
-        let mut picked = None;
-        for (group, directions) in GROUPS {
-            ui.menu_button(*group, |ui| {
-                for d in *directions {
-                    ui.horizontal(|ui| {
-                        icons::action_in(ui, &(*d).into());
-                        if ui.button(d.label()).clicked() {
-                            picked = Some(*d);
-                        }
-                    });
-                }
-            });
-        }
-        ui.separator();
-        if ui.button(Direction::Custom.label()).clicked() {
-            picked = Some(Direction::Custom);
-        }
-        if let Some(d) = picked {
-            if d != action.direction {
-                *action = d.into();
+    on_glass(ui, |ui| {
+        ui.menu_button(action.label(), |ui| {
+            let mut picked = None;
+            for (group, directions) in GROUPS {
+                ui.menu_button(*group, |ui| {
+                    for d in *directions {
+                        ui.horizontal(|ui| {
+                            icons::action_in(ui, &(*d).into());
+                            if ui.button(d.label()).clicked() {
+                                picked = Some(*d);
+                            }
+                        });
+                    }
+                });
             }
-            ui.close();
-        }
+            ui.separator();
+            if ui.button(Direction::Custom.label()).clicked() {
+                picked = Some(Direction::Custom);
+            }
+            if let Some(d) = picked {
+                if d != action.direction {
+                    *action = d.into();
+                }
+                ui.close();
+            }
+        })
+        .response
     });
 }
 
 fn custom_size(ui: &mut Ui, size: &mut CustomSize) {
-    ui.add(egui::DragValue::new(&mut size.width).range(5.0..=100.0).max_decimals(0).suffix("% wide"));
-    ui.add(egui::DragValue::new(&mut size.height).range(5.0..=100.0).max_decimals(0).suffix("% high"));
+    on_glass(ui, |ui| {
+        ui.add(egui::DragValue::new(&mut size.width).range(5.0..=100.0).max_decimals(0).suffix("% wide"))
+    });
+    on_glass(ui, |ui| {
+        ui.add(egui::DragValue::new(&mut size.height).range(5.0..=100.0).max_decimals(0).suffix("% high"))
+    });
     let name = Anchor::ALL.iter().find(|(a, _)| *a == size.anchor).map_or("", |(_, n)| n);
-    egui::ComboBox::from_id_salt("anchor").width(110.0).selected_text(name).show_ui(ui, |ui| {
-        for (a, n) in Anchor::ALL {
-            ui.selectable_value(&mut size.anchor, a, n);
-        }
+    on_glass(ui, |ui| {
+        egui::ComboBox::from_id_salt("anchor")
+            .width(110.0)
+            .selected_text(name)
+            .show_ui(ui, |ui| {
+                for (a, n) in Anchor::ALL {
+                    ui.selectable_value(&mut size.anchor, a, n);
+                }
+            })
+            .response
     });
 }
 

@@ -84,7 +84,9 @@ pub fn action(painter: &egui::Painter, area: Rect, action: &Action, ink: Color32
         Some(first) if action.direction == Cycle => first,
         _ => action,
     };
-    painter.rect_stroke(area.shrink(0.75), 3.5, Stroke::new(1.5, ink), StrokeKind::Middle);
+    let paper = if ink.r() > 128 { 22 } else { 170 };
+    painter.rect_filled(area, 5, Color32::from_white_alpha(paper));
+    painter.rect_stroke(area.shrink(0.5), 4.5, Stroke::new(1.0, ink.gamma_multiply(0.55)), StrokeKind::Middle);
     let inside = area.shrink(3.0);
     let pen = Stroke::new(1.8, accent);
     let c = area.center();
@@ -136,7 +138,7 @@ pub fn action(painter: &egui::Painter, area: Rect, action: &Action, ink: Color32
                 let at = |x: f64, y: f64| {
                     pos2(inside.left() + inside.width() * x as f32, inside.top() + inside.height() * y as f32)
                 };
-                painter.rect_filled(Rect::from_min_max(at(f.x, f.y), at(f.right(), f.bottom())), 1.5, accent);
+                painter.rect_filled(Rect::from_min_max(at(f.x, f.y), at(f.right(), f.bottom())), 2, accent);
             }
         }
     }

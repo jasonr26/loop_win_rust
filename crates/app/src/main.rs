@@ -7,6 +7,8 @@ mod controller;
 #[cfg(windows)]
 mod demo;
 #[cfg(windows)]
+mod glass;
+#[cfg(windows)]
 mod hid;
 #[cfg(windows)]
 mod hooks;
