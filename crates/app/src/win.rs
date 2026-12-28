@@ -1,0 +1,266 @@
+//! Questions about windows and screens.
+
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+
+use loopwin_core::geometry::{Rect, Screen};
+use loopwin_core::session::{Placement, Window};
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
+use windows_sys::Win32::System::Threading::{
+    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
+use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+/// Text for Win32 functions: UTF-16, ending in a zero.
+pub fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+pub fn from_rect(r: RECT) -> Rect {
+    Rect::from_edges(r.left as f64, r.top as f64, r.right as f64, r.bottom as f64)
+}
+
+pub fn cursor_position() -> (i32, i32) {
+    let mut p = POINT::default();
+    // SAFETY: `p` outlives the call
+    unsafe { GetCursorPos(&mut p) };
+    (p.x, p.y)
+}
+
+/// Collects what a Win32 "enum" function passes to its callback.
+struct Collected<T>(Vec<T>);
+
+pub fn screens() -> Vec<Screen> {
+    unsafe extern "system" fn add(monitor: HMONITOR, _: HDC, _: *mut RECT, list: LPARAM) -> i32 {
+        // SAFETY: `list` is the pointer given to EnumDisplayMonitors below, which is still running
+        let list = unsafe { &mut *(list as *mut Collected<Screen>) };
+        list.0.extend(screen_info(monitor));
+        1
+    }
+    let mut list = Collected(Vec::new());
+    // SAFETY: `list` outlives the call
+    unsafe { EnumDisplayMonitors(std::ptr::null_mut(), std::ptr::null(), Some(add), &raw mut list as LPARAM) };
+    list.0
+}
+
+fn screen_info(monitor: HMONITOR) -> Option<Screen> {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let (mut dpi, mut dpi_y) = (96, 96);
+    // SAFETY: the out pointers outlive the calls
+    unsafe {
+        if GetMonitorInfoW(monitor, &mut info) == 0 {
+            return None;
+        }
+        GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut dpi_y);
+    }
+    Some(Screen {
+        id: monitor as isize,
+        bounds: from_rect(info.rcMonitor),
+        work_area: from_rect(info.rcWork),
+        scale: dpi.max(96) as f64 / 96.0,
+    })
+}
+
+pub fn screen_at(x: i32, y: i32) -> Option<Screen> {
+    // SAFETY: always safe to call
+    screen_info(unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) })
+}
+
+/// The same point when it is on a screen, or else the closest one on the pointer's screen.
+pub fn nearest_on_screen((x, y): (f64, f64)) -> (f64, f64) {
+    // SAFETY: always safe to call
+    let on_screen = unsafe { !MonitorFromPoint(POINT { x: x as i32, y: y as i32 }, MONITOR_DEFAULTTONULL).is_null() };
+    let (cx, cy) = cursor_position();
+    match screen_at(cx, cy) {
+        Some(s) if !on_screen => {
+            (x.clamp(s.bounds.x, s.bounds.right() - 1.0), y.clamp(s.bounds.y, s.bounds.bottom() - 1.0))
+        }
+        _ => (x, y),
+    }
+}
+
+pub fn screen_of(window: HWND) -> Option<Screen> {
+    // SAFETY: a stale handle gives the nearest screen or none
+    screen_info(unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) })
+}
+
+fn window_rect(window: HWND) -> RECT {
+    let mut r = RECT::default();
+    // SAFETY: `r` outlives the call, and a stale handle leaves it empty
+    unsafe { GetWindowRect(window, &mut r) };
+    r
+}
+
+/// The part of a window that can be seen. Windows 10 and 11 add an invisible border around it for resizing.
+pub fn visible_rect(window: HWND) -> RECT {
+    let mut r = RECT::default();
+    // SAFETY: the pointer and size describe `r`
+    let failed = unsafe {
+        DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS as u32, (&raw mut r).cast(), size_of::<RECT>() as u32)
+    };
+    if failed != 0 || r.right <= r.left { window_rect(window) } else { r }
+}
+
+/// How far the window reaches past what can be seen, on the left, top, right and bottom.
+pub fn invisible_border(window: HWND) -> [i32; 4] {
+    let (outer, inner) = (window_rect(window), visible_rect(window));
+    [inner.left - outer.left, inner.top - outer.top, outer.right - inner.right, outer.bottom - inner.bottom]
+}
+
+pub fn is_maximized(window: HWND) -> bool {
+    // SAFETY: a stale handle gives false
+    unsafe { IsZoomed(window) != 0 }
+}
+
+pub fn placement(window: HWND) -> Placement {
+    let maximized = is_maximized(window);
+    if maximized {
+        let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+        // SAFETY: `p` outlives the call
+        if unsafe { GetWindowPlacement(window, &mut p) } != 0
+            && let Some(screen) = screen_of(window)
+        {
+            // This is relative to the usable area, unlike everything else
+            let r = from_rect(p.rcNormalPosition);
+            let (dx, dy) = (screen.work_area.x - screen.bounds.x, screen.work_area.y - screen.bounds.y);
+            return Placement { frame: Rect { x: r.x + dx, y: r.y + dy, ..r }, maximized };
+        }
+    }
+    Placement { frame: from_rect(visible_rect(window)), maximized }
+}
+
+fn class_name(window: HWND) -> String {
+    let mut buffer = [0u16; 128];
+    // SAFETY: the pointer and length describe `buffer`
+    let n = unsafe { GetClassNameW(window, buffer.as_mut_ptr(), buffer.len() as i32) };
+    String::from_utf16_lossy(&buffer[..n.max(0) as usize])
+}
+
+/// Whether this is a window that a person would move, and not part of Windows itself.
+pub fn is_ordinary(window: HWND) -> bool {
+    // SAFETY: a stale handle makes these return zero
+    unsafe {
+        if window.is_null() || IsWindowVisible(window) == 0 || IsIconic(window) != 0 {
+            return false;
+        }
+        let style = GetWindowLongW(window, GWL_STYLE) as u32;
+        let extended = GetWindowLongW(window, GWL_EXSTYLE) as u32;
+        if style & WS_CHILD != 0 || extended & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) != 0 {
+            return false;
+        }
+        // Windows on other virtual desktops, and suspended Store apps, are "cloaked"
+        let mut cloaked = 0u32;
+        DwmGetWindowAttribute(window, DWMWA_CLOAKED as u32, (&raw mut cloaked).cast(), 4);
+        if cloaked != 0 {
+            return false;
+        }
+    }
+    let r = window_rect(window);
+    r.right > r.left
+        && r.bottom > r.top
+        && !matches!(
+            class_name(window).as_str(),
+            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd" | "Windows.UI.Core.CoreWindow"
+        )
+}
+
+pub fn window_at(x: i32, y: i32) -> Option<HWND> {
+    // SAFETY: always safe to call
+    let window = unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) };
+    is_ordinary(window).then_some(window)
+}
+
+pub fn focused_window() -> Option<HWND> {
+    // SAFETY: always safe to call
+    let window = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) };
+    is_ordinary(window).then_some(window)
+}
+
+/// Every ordinary window, front to back.
+pub fn ordinary_windows() -> Vec<HWND> {
+    unsafe extern "system" fn add(window: HWND, list: LPARAM) -> i32 {
+        // SAFETY: `list` is the pointer given to EnumWindows below, which is still running
+        let list = unsafe { &mut *(list as *mut Collected<HWND>) };
+        if is_ordinary(window) {
+            list.0.push(window);
+        }
+        1
+    }
+    let mut list = Collected(Vec::new());
+    // SAFETY: `list` outlives the call
+    unsafe { EnumWindows(Some(add), &raw mut list as LPARAM) };
+    list.0
+}
+
+pub fn describe(window: HWND) -> Window {
+    // SAFETY: a stale handle gives zero
+    let style = unsafe { GetWindowLongW(window, GWL_STYLE) } as u32;
+    Window {
+        id: window as isize,
+        placement: placement(window),
+        fixed_size: style & WS_THICKFRAME == 0,
+        others: ordinary_windows().into_iter().filter(|&w| w != window).map(|w| from_rect(visible_rect(w))).collect(),
+    }
+}
+
+/// Games and videos that cover the whole screen, taskbar included.
+pub fn is_fullscreen(window: HWND) -> bool {
+    !is_maximized(window)
+        && screen_of(window).is_some_and(|s| {
+            let r = from_rect(visible_rect(window));
+            r.intersection(&s.bounds) == s.bounds && s.bounds != s.work_area
+        })
+}
+
+/// The file name of the program a window belongs to, such as `notepad.exe`.
+pub fn program_name(window: HWND) -> Option<String> {
+    let mut buffer = [0u16; 1024];
+    let mut length = buffer.len() as u32;
+    // SAFETY: the pointers outlive the calls, and the process handle is closed
+    unsafe {
+        let mut id = 0;
+        GetWindowThreadProcessId(window, &mut id);
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
+        if process.is_null() {
+            return None;
+        }
+        let ok = QueryFullProcessImageNameW(process, 0, buffer.as_mut_ptr(), &mut length);
+        CloseHandle(process);
+        if ok == 0 {
+            return None;
+        }
+    }
+    let path = std::path::PathBuf::from(OsString::from_wide(&buffer[..length as usize]));
+    Some(path.file_name()?.to_string_lossy().into_owned())
+}
+
+fn read_setting(key: &str, name: &str) -> Option<u32> {
+    let mut value = 0u32;
+    let mut size = 4u32;
+    // SAFETY: the pointers outlive the call, and `size` is the size of `value`
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            wide(key).as_ptr(),
+            wide(name).as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut value).cast(),
+            &mut size,
+        )
+    };
+    (status == 0).then_some(value)
+}
+
+pub fn system_accent() -> Option<[u8; 3]> {
+    let abgr = read_setting(r"Software\Microsoft\Windows\DWM", "AccentColor")?;
+    Some([abgr as u8, (abgr >> 8) as u8, (abgr >> 16) as u8])
+}
+
+pub fn uses_dark_theme() -> bool {
+    read_setting(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize", "AppsUseLightTheme") == Some(0)
+}

@@ -1,0 +1,204 @@
+use std::path::Path;
+use std::{fs, io};
+
+use serde::{Deserialize, Serialize};
+
+use crate::action::{Action, Direction::*};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Target {
+    UnderPointer,
+    Focused,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Animation {
+    Fluid,
+    Relaxed,
+    Snappy,
+    Brisk,
+    Instant,
+}
+
+impl Animation {
+    pub const ALL: [Animation; 5] =
+        [Animation::Fluid, Animation::Relaxed, Animation::Snappy, Animation::Brisk, Animation::Instant];
+
+    /// How long the preview takes, in milliseconds, and its easing curve as cubic Bézier control points.
+    pub fn preview(self) -> (f64, [f64; 4]) {
+        match self {
+            Animation::Fluid => (325.0, [0.0, 0.26, 0.45, 1.0]),
+            Animation::Relaxed => (300.0, [0.15, 0.8, 0.46, 1.0]),
+            Animation::Snappy => (250.0, [0.22, 1.0, 0.47, 1.0]),
+            Animation::Brisk => (150.0, [0.25, 1.0, 0.48, 1.0]),
+            Animation::Instant => (0.0, [0.0, 0.0, 1.0, 1.0]),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Keybind {
+    pub keys: String,
+    pub action: Action,
+}
+
+/// Everything a person can change, stored as readable JSON.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub click_trigger: String,
+    pub click_target: Target,
+    pub hold_trigger: String,
+    pub hold_target: Target,
+    /// Keeps the menu from flashing when the hold trigger is used for something else.
+    pub hold_menu_delay_ms: u64,
+
+    pub move_to_pointer_screen: bool,
+    pub focus_after_move: bool,
+    pub ignore_fullscreen: bool,
+    pub shift_reverses_cycles: bool,
+    pub restart_cycles: bool,
+    pub step_size: f64,
+    pub window_gap: f64,
+    pub screen_gap: f64,
+    /// File names such as `game.exe`.
+    pub excluded_apps: Vec<String>,
+
+    pub show_menu: bool,
+    pub menu_corner_radius: f64,
+    pub menu_thickness: f64,
+    pub show_preview: bool,
+    pub preview_padding: f64,
+    pub preview_corner_radius: f64,
+    pub preview_border: f64,
+    pub preview_fill: f64,
+    pub animation: Animation,
+    pub use_system_accent: bool,
+    pub accent: [u8; 3],
+    pub use_gradient: bool,
+    pub gradient: [u8; 3],
+
+    /// Eight directions clockwise from the top, then the middle.
+    pub menu_actions: Vec<Action>,
+    pub keybinds: Vec<Keybind>,
+}
+
+pub const SLOTS: [&str; 9] =
+    ["Up", "Up and right", "Right", "Down and right", "Down", "Down and left", "Left", "Up and left", "Middle"];
+
+pub fn default_menu_actions() -> Vec<Action> {
+    vec![
+        Action::cycle(&[TopHalf, TopThird, TopTwoThirds]),
+        TopRightQuarter.into(),
+        Action::cycle(&[RightHalf, RightThird, RightTwoThirds]),
+        BottomRightQuarter.into(),
+        Action::cycle(&[BottomHalf, BottomThird, BottomTwoThirds]),
+        BottomLeftQuarter.into(),
+        Action::cycle(&[LeftHalf, LeftThird, LeftTwoThirds]),
+        TopLeftQuarter.into(),
+        Action::cycle(&[Maximize, RaisedCenter]),
+    ]
+}
+
+pub fn default_keybinds() -> Vec<Keybind> {
+    let bind = |keys: &str, action: Action| Keybind { keys: keys.into(), action };
+    let slots = default_menu_actions();
+    vec![
+        bind("Space", Maximize.into()),
+        bind("Enter", Center.into()),
+        bind("Up", slots[0].clone()),
+        bind("Right", slots[2].clone()),
+        bind("Down", slots[4].clone()),
+        bind("Left", slots[6].clone()),
+        bind("Up + Right", TopRightQuarter.into()),
+        bind("Down + Right", BottomRightQuarter.into()),
+        bind("Down + Left", BottomLeftQuarter.into()),
+        bind("Up + Left", TopLeftQuarter.into()),
+        bind("Z", Undo.into()),
+    ]
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            click_trigger: String::new(),
+            click_target: Target::UnderPointer,
+            hold_trigger: "Right Ctrl".into(),
+            hold_target: Target::Focused,
+            hold_menu_delay_ms: 150,
+            move_to_pointer_screen: true,
+            focus_after_move: true,
+            ignore_fullscreen: true,
+            shift_reverses_cycles: true,
+            restart_cycles: false,
+            step_size: 20.0,
+            window_gap: 0.0,
+            screen_gap: 0.0,
+            excluded_apps: Vec::new(),
+            show_menu: true,
+            menu_corner_radius: 50.0,
+            menu_thickness: 22.0,
+            show_preview: true,
+            preview_padding: 10.0,
+            preview_corner_radius: 10.0,
+            preview_border: 4.0,
+            preview_fill: 0.15,
+            animation: Animation::Snappy,
+            use_system_accent: true,
+            accent: [0x14, 0xB8, 0xA6],
+            use_gradient: false,
+            gradient: [0x3B, 0x82, 0xF6],
+            menu_actions: default_menu_actions(),
+            keybinds: default_keybinds(),
+        }
+    }
+}
+
+impl Settings {
+    /// Repairs values from a file that was edited by hand, so nothing later has to check them.
+    fn normalize(&mut self) {
+        let defaults = default_menu_actions();
+        self.menu_actions.truncate(defaults.len());
+        self.menu_actions.extend_from_slice(&defaults[self.menu_actions.len()..]);
+        self.excluded_apps.retain(|a| !a.trim().is_empty());
+        self.hold_menu_delay_ms = self.hold_menu_delay_ms.min(2000);
+        self.step_size = self.step_size.clamp(1.0, 500.0);
+        self.window_gap = self.window_gap.clamp(0.0, 200.0);
+        self.screen_gap = self.screen_gap.clamp(0.0, 200.0);
+        self.menu_thickness = self.menu_thickness.clamp(5.0, 35.0);
+        self.menu_corner_radius = self.menu_corner_radius.clamp(0.0, 50.0);
+        self.preview_padding = self.preview_padding.clamp(0.0, 50.0);
+        self.preview_corner_radius = self.preview_corner_radius.clamp(0.0, 50.0);
+        self.preview_border = self.preview_border.clamp(0.0, 20.0);
+        self.preview_fill = self.preview_fill.clamp(0.0, 1.0);
+    }
+
+    pub fn from_json(json: &str) -> serde_json::Result<Self> {
+        let mut s: Settings = serde_json::from_str(json.trim_start_matches('\u{feff}'))?;
+        s.normalize();
+        Ok(s)
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).expect("settings are always valid JSON")
+    }
+
+    /// Loads settings. A file that can't be read is kept under another name instead of being lost.
+    pub fn load(path: &Path) -> Self {
+        let Ok(json) = fs::read_to_string(path) else { return Self::default() };
+        Self::from_json(&json).unwrap_or_else(|_| {
+            let _ = fs::copy(path, path.with_extension("broken.json"));
+            Self::default()
+        })
+    }
+
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        if let Some(folder) = path.parent() {
+            fs::create_dir_all(folder)?;
+        }
+        // Written on the side first, so a crash can't leave half a file
+        let temporary = path.with_extension("tmp");
+        fs::write(&temporary, self.to_json())?;
+        fs::rename(temporary, path)
+    }
+}

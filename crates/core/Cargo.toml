@@ -1,0 +1,10 @@
+[package]
+name = "loopwin-core"
+description = "Platform-independent logic of LoopWin: actions, frames, input handling and the HID++ protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -1,0 +1,10 @@
+//! Everything in LoopWin that doesn't need Windows, so it can be tested anywhere.
+
+pub mod action;
+pub mod frame;
+pub mod geometry;
+pub mod hidpp;
+pub mod input;
+pub mod keys;
+pub mod session;
+pub mod settings;

@@ -1,0 +1,453 @@
+//! The main thread: owns the hidden main window, the tray icon and the overlays, and runs each opening of the menu.
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use loopwin_core::action::{Action, Direction, Direction::*};
+use loopwin_core::geometry::Rect;
+use loopwin_core::input::{Event, TriggerKind};
+use loopwin_core::session::{MIDDLE_SLOT, Session, nearest, slot_at};
+use loopwin_core::settings::{Settings, Target};
+use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Graphics::Dwm::DwmFlush;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
+use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+use crate::mover::{self, Job};
+use crate::overlay::{Look, Overlay};
+use crate::paint::Icon;
+use crate::shared::{self, PAUSED, WM_INPUT_EVENTS, WM_NOTICE, WM_OPEN_SETTINGS, WM_REFRESH, WM_TRAY};
+use crate::tray::{Choice, Tray};
+use crate::win::{self, wide};
+use crate::{hid, hooks, startup, ui};
+
+const CLASS: &str = "LoopWinMain";
+/// Posted to ourselves when Explorer restarted.
+const WM_ADD_TRAY: u32 = WM_APP + 20;
+/// Movement that turns a click into a flick, at 100% scale.
+const CHOOSE_DISTANCE: f64 = 10.0;
+
+thread_local! {
+    /// Messages for the main window. Handled outside its window procedure, which Windows can call at odd times.
+    static INBOX: RefCell<VecDeque<(u32, LPARAM)>> = const { RefCell::new(VecDeque::new()) };
+}
+
+pub fn run() {
+    // SAFETY: plain Win32 calls with strings that outlive them
+    unsafe {
+        // Kept until the program ends
+        CreateMutexW(std::ptr::null(), 0, wide("LoopWinSingleInstance").as_ptr());
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            let other = FindWindowW(wide(CLASS).as_ptr(), std::ptr::null());
+            if !other.is_null() {
+                AllowSetForegroundWindow(ASFW_ANY);
+                PostMessageW(other, WM_OPEN_SETTINGS, 0, 0);
+            }
+            return;
+        }
+    }
+
+    let window = create_window();
+    shared::set_main_window(window as isize);
+    let mut app = App { tray: Tray::new(window), overlay: Overlay::new(), open: None, settings: shared::settings() };
+    hooks::set_choose_distance(CHOOSE_DISTANCE);
+    hid::start();
+    hooks::start();
+    hooks::configure();
+    startup::update_path();
+    if !std::env::args().any(|a| a == "--background") {
+        ui::open();
+    }
+    app.run_loop();
+}
+
+fn create_window() -> HWND {
+    let class = wide(CLASS);
+    // SAFETY: the strings outlive the calls, which copy them
+    unsafe {
+        let module = GetModuleHandleW(std::ptr::null());
+        let info = WNDCLASSW {
+            lpfnWndProc: Some(window_procedure),
+            hInstance: module,
+            lpszClassName: class.as_ptr(),
+            ..std::mem::zeroed()
+        };
+        RegisterClassW(&info);
+        // Never shown. An ordinary window rather than a message-only one, since those get no broadcasts.
+        let none = std::ptr::null_mut();
+        let window = CreateWindowExW(
+            WS_EX_TOOLWINDOW,
+            class.as_ptr(),
+            wide("LoopWin").as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            0,
+            0,
+            none,
+            none,
+            module,
+            std::ptr::null(),
+        );
+        WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION);
+        window
+    }
+}
+
+unsafe extern "system" fn window_procedure(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let put = |message, lparam| INBOX.with_borrow_mut(|i| i.push_back((message, lparam)));
+    match message {
+        WM_INPUT_EVENTS | WM_TRAY | WM_OPEN_SETTINGS | WM_NOTICE | WM_REFRESH => put(message, lparam),
+        WM_WTSSESSION_CHANGE => put(WM_REFRESH, 0),
+        WM_POWERBROADCAST if wparam as u32 == PBT_APMRESUMEAUTOMATIC => put(WM_REFRESH, 0),
+        WM_ENDSESSION if wparam != 0 => {
+            // Windows ends the program as soon as this returns
+            shared::save_settings();
+            hid::stop();
+        }
+        _ => {
+            thread_local!(static TASKBAR_CREATED: u32 =
+                // SAFETY: the string outlives the call
+                unsafe { RegisterWindowMessageW(wide("TaskbarCreated").as_ptr()) });
+            if message == TASKBAR_CREATED.with(|m| *m) {
+                put(WM_ADD_TRAY, 0);
+            }
+            // SAFETY: passes on what Windows gave us
+            return unsafe { DefWindowProcW(window, message, wparam, lparam) };
+        }
+    }
+    0
+}
+
+struct Opened {
+    session: Session,
+    origin: (i32, i32),
+    /// When to show the menu if nothing is chosen before.
+    show_at: Instant,
+    scale: f64,
+}
+
+struct App {
+    tray: Tray,
+    overlay: Overlay,
+    open: Option<Opened>,
+    /// As they were when the menu opened.
+    settings: Arc<Settings>,
+}
+
+impl App {
+    fn run_loop(&mut self) {
+        let mut message = MSG::default();
+        loop {
+            // SAFETY: `message` outlives the calls
+            unsafe {
+                while PeekMessageW(&mut message, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+            }
+            while let Some((message, lparam)) = INBOX.with_borrow_mut(VecDeque::pop_front) {
+                self.on_message(message, lparam);
+            }
+
+            if self.overlay.is_animating() {
+                self.overlay.tick();
+                wait_for_next_frame();
+                continue;
+            }
+            let wait = match &self.open {
+                Some(o) if o.show_at > Instant::now() => (o.show_at - Instant::now()).as_millis() as u32 + 1,
+                Some(_) => {
+                    self.refresh_look();
+                    if self.overlay.is_animating() {
+                        continue;
+                    }
+                    u32::MAX
+                }
+                None => u32::MAX,
+            };
+            // SAFETY: waits for messages only, so there are no handles to pass
+            unsafe {
+                MsgWaitForMultipleObjectsEx(0, std::ptr::null(), wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            }
+        }
+    }
+
+    fn on_message(&mut self, message: u32, lparam: LPARAM) {
+        match message {
+            WM_INPUT_EVENTS => {
+                for event in hooks::take_events() {
+                    self.on_event(event);
+                }
+            }
+            WM_OPEN_SETTINGS => ui::open(),
+            WM_NOTICE => {
+                for text in shared::take_notices() {
+                    self.tray.notify(&text);
+                }
+            }
+            WM_REFRESH => hooks::refresh(),
+            WM_ADD_TRAY => self.tray.add(),
+            WM_TRAY => match lparam as u32 {
+                WM_LBUTTONUP => ui::open(),
+                WM_RBUTTONUP => {
+                    if let Some(choice) = self.tray.menu() {
+                        self.on_choice(choice);
+                    }
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+
+    fn on_choice(&mut self, choice: Choice) {
+        match choice {
+            Choice::Settings => ui::open(),
+            Choice::Pause => {
+                let paused = !PAUSED.load(Ordering::Relaxed);
+                PAUSED.store(paused, Ordering::Relaxed);
+                hooks::set_paused(paused);
+                self.tray.update();
+            }
+            Choice::StartWithWindows => {
+                if !startup::set_enabled(!startup::is_enabled()) {
+                    self.tray.notify("Windows didn't allow changing which apps start with it.");
+                }
+            }
+            Choice::Quit => {
+                self.tray.remove();
+                shared::save_settings();
+                hid::stop();
+                std::process::exit(0);
+            }
+        }
+    }
+
+    fn on_event(&mut self, event: Event) {
+        match event {
+            Event::Open(kind) => self.open(kind),
+            Event::Pointer { dx, dy } => {
+                let Some(o) = &mut self.open else { return };
+                let slot = slot_at(dx, dy, self.settings.menu_thickness, o.scale);
+                if o.session.select_slot(slot, &self.settings, &shared::history()) {
+                    self.refresh_look();
+                }
+            }
+            Event::Keybind { index, repeat, reverse } => {
+                let Some(o) = &mut self.open else { return };
+                let changed = o.session.press_keybind(index, repeat, reverse, &self.settings, &shared::history());
+                match &o.session.action {
+                    Some(a) if changed && a.direction.moves_focus() => self.move_focus(),
+                    _ => self.refresh_look(),
+                }
+            }
+            Event::Step(by) => {
+                let Some(o) = &mut self.open else { return };
+                if o.session.step(by, &self.settings, &shared::history()) {
+                    self.refresh_look();
+                }
+            }
+            Event::Commit => self.commit(),
+            Event::Cancel => {
+                self.open = None;
+                self.overlay.hide();
+            }
+            Event::SuppressMenuKey => {}
+            Event::Recorded(chord) => ui::recorded(chord),
+        }
+    }
+
+    fn open(&mut self, kind: TriggerKind) {
+        self.settings = shared::settings();
+        let settings = self.settings.clone();
+        let (x, y) = hooks::pointer_origin();
+        let target = match kind {
+            TriggerKind::Click => settings.click_target,
+            TriggerKind::Hold => settings.hold_target,
+        };
+        let window = match target {
+            Target::UnderPointer => win::window_at(x, y).or_else(win::focused_window),
+            Target::Focused => win::focused_window(),
+        };
+        if window.is_some_and(|w| is_excluded(w, &settings)) {
+            hooks::abort();
+            return;
+        }
+        let under_pointer = win::screen_at(x, y);
+        let own_screen = window.and_then(win::screen_of);
+        let screen = match settings.move_to_pointer_screen {
+            true => under_pointer.clone(),
+            false => own_screen.or(under_pointer.clone()),
+        };
+        let (Some(screen), Some(pointer_screen)) = (screen, under_pointer) else {
+            hooks::abort();
+            return;
+        };
+
+        hooks::set_choose_distance(CHOOSE_DISTANCE * pointer_screen.scale);
+        let mut history = shared::history();
+        history.retain(|id| {
+            // SAFETY: safe with any value
+            unsafe { IsWindow(id as HWND) != 0 }
+        });
+        let session = Session::new(window.map(win::describe), screen, win::screens(), &mut history);
+        drop(history);
+
+        let delay = match kind {
+            TriggerKind::Click => 0,
+            TriggerKind::Hold => settings.hold_menu_delay_ms,
+        };
+        self.open = Some(Opened {
+            session,
+            origin: (x, y),
+            show_at: Instant::now() + Duration::from_millis(delay),
+            scale: pointer_screen.scale,
+        });
+        self.overlay.begin(&settings);
+        self.refresh_look();
+    }
+
+    fn refresh_look(&mut self) {
+        let Some(o) = &mut self.open else { return };
+        let chosen = o.session.action.is_some();
+        if chosen {
+            // Whatever comes next should show at once
+            o.show_at = Instant::now();
+        }
+        if !chosen && o.show_at > Instant::now() {
+            return;
+        }
+        let look = look(o, &self.settings);
+        self.overlay.show(look);
+    }
+
+    fn commit(&mut self) {
+        let Some(o) = self.open.take() else { return };
+        self.overlay.hide();
+        let s = &o.session;
+        let (Some(window), Some(action)) = (&s.window, &s.action) else { return };
+        if action.direction == NoAction {
+            return;
+        }
+        if action.direction.moves_focus() {
+            if let Some(next) = neighbor(window.id as HWND, action.direction) {
+                mover::focus(next);
+            }
+            return;
+        }
+        let returns_to = s.returns_to(&shared::history());
+        let moves = action.direction.has_frame() || action.direction.switches_screen();
+        if moves && s.frame.is_none() && returns_to.is_none() {
+            return;
+        }
+        mover::submit(Job {
+            window: window.id,
+            before: window.placement,
+            action: action.clone(),
+            frame: s.frame,
+            screen: s.screen.clone(),
+            bounds: s.bounds(&self.settings),
+            returns_to,
+            focus: self.settings.focus_after_move,
+        });
+    }
+
+    /// Focuses the next window right away, and goes on with that one.
+    fn move_focus(&mut self) {
+        let Some(o) = &mut self.open else { return };
+        let current = o.session.window.as_ref().map(|w| w.id as HWND);
+        let direction = o.session.action.as_ref().map_or(NoAction, |a| a.direction);
+        if let Some(next) = current.and_then(|w| neighbor(w, direction)) {
+            mover::focus(next);
+            let screen = win::screen_of(next).unwrap_or_else(|| o.session.screen.clone());
+            o.session = Session::new(Some(win::describe(next)), screen, win::screens(), &mut shared::history());
+        }
+        self.refresh_look();
+    }
+}
+
+/// Waits for the screen to refresh.
+fn wait_for_next_frame() {
+    let before = Instant::now();
+    // SAFETY: always safe to call
+    unsafe { DwmFlush() };
+    // Returns at once when there is nothing to wait for, for example over remote desktop
+    if before.elapsed() < Duration::from_millis(1) {
+        std::thread::sleep(Duration::from_millis(7));
+    }
+}
+
+fn is_excluded(window: HWND, settings: &Settings) -> bool {
+    if settings.ignore_fullscreen && win::is_fullscreen(window) {
+        return true;
+    }
+    !settings.excluded_apps.is_empty()
+        && win::program_name(window)
+            .is_some_and(|name| settings.excluded_apps.iter().any(|a| a.trim().eq_ignore_ascii_case(&name)))
+}
+
+fn neighbor(window: HWND, side: Direction) -> Option<HWND> {
+    let frame = |w: HWND| win::from_rect(win::visible_rect(w));
+    let others = win::ordinary_windows().into_iter().filter(|&w| w != window);
+    nearest(side, &frame(window), others, |&w| frame(w))
+}
+
+fn look(o: &Opened, settings: &Settings) -> Look {
+    let s = &o.session;
+    let direction = s.action.as_ref().map(|a| a.direction);
+    let on_screen = s.frame.map(|f| relative(&f, &s.screen.work_area));
+    let angle = match s.slot() {
+        Some(MIDDLE_SLOT) => None,
+        Some(slot) => Some(slot as f64 * 45.0),
+        None => s.action.as_ref().and_then(|a| angle_of(a, on_screen)),
+    };
+    let icon = match direction {
+        _ if s.window.is_none() => Icon::Warning,
+        None | Some(NoAction) => Icon::None,
+        Some(Minimize | MinimizeOthers) => Icon::Minimize,
+        Some(Close) => Icon::Close,
+        Some(_) => match (on_screen, angle) {
+            (Some(r), _) => Icon::Frame { x: r.x, y: r.y, w: r.w, h: r.h },
+            (None, Some(a)) => Icon::Arrow(a),
+            _ => Icon::None,
+        },
+    };
+    Look {
+        menu: settings.show_menu,
+        origin: o.origin,
+        scale: o.scale,
+        angle,
+        lit: s.action.is_some(),
+        icon,
+        preview: s.frame.filter(|_| settings.show_preview && s.window.is_some()),
+    }
+}
+
+/// A frame as fractions of the screen, cut off at its edges.
+fn relative(frame: &Rect, screen: &Rect) -> Rect {
+    let r = frame.intersection(screen);
+    Rect::new((r.x - screen.x) / screen.w, (r.y - screen.y) / screen.h, r.w / screen.w, r.h / screen.h)
+}
+
+/// Which way an action goes, to light that side of the ring. `None` for actions around the middle.
+fn angle_of(action: &Action, on_screen: Option<Rect>) -> Option<f64> {
+    let fixed = match action.direction {
+        FocusUp | TopScreen | MoveUp | GrowTop => 0.0,
+        FocusRight | RightScreen | NextScreen | MoveRight | GrowRight => 90.0,
+        FocusDown | BottomScreen | MoveDown | GrowBottom => 180.0,
+        FocusLeft | LeftScreen | PreviousScreen | MoveLeft | GrowLeft => 270.0,
+        _ => {
+            let (x, y) = on_screen?.center();
+            let (dx, dy) = (x - 0.5, y - 0.5);
+            // Rounded to an eighth of a turn, like the slots
+            return (dx.hypot(dy) > 0.06).then(|| (dx.atan2(-dy).to_degrees() / 45.0).round() * 45.0);
+        }
+    };
+    Some(fixed)
+}
