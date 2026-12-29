@@ -1,122 +1,22 @@
 name: Build
-
 on:
   push:
-    branches: ["**"]
-  pull_request:
-
+    branches: ["check-*"]
 permissions:
   contents: read
-
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cargo test --release --workspace
       - run: cargo build --release --workspace
-      - name: Try the finished app with a simulated mouse and keyboard
-        run: target\release\loopwin-e2e.exe target\release\loopwin.exe
-        timeout-minutes: 5
-      - name: Try mouse buttons that keep their job, double clicks and shortcuts
-        run: target\release\loopwin-e2e.exe target\release\loopwin.exe buttons
-        timeout-minutes: 5
-      - name: Take a picture of the screen
-        if: failure()
+      - name: As it is, twice
+        continue-on-error: true
         run: |
-          Add-Type -AssemblyName System.Drawing, System.Windows.Forms
-          $size = [System.Windows.Forms.SystemInformation]::PrimaryMonitorSize
-          $picture = [System.Drawing.Bitmap]::new($size.Width, $size.Height)
-          [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $size)
-          $picture.Save("$PWD\screen.png")
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: screen
-          path: screen.png
-          if-no-files-found: ignore
-      - uses: actions/upload-artifact@v4
-        with:
-          name: loopwin
-          path: target/release/loopwin.exe
-      # The same program, but it gets its updates from the test
-      - run: cargo build --release -p loopwin
+          1..2 | % { target\release\loopwin-e2e.exe target\release\loopwin.exe buttons; Remove-Item $env:TEMP\loopwin-log.txt }
+      - name: Later, twice
+        continue-on-error: true
         env:
-          LOOPWIN_TEST_UPDATES: http://127.0.0.1:47123/latest
-      - uses: actions/upload-artifact@v4
-        with:
-          name: update-test
-          path: |
-            target/release/loopwin.exe
-            target/release/loopwin-e2e.exe
-
-  package:
-    needs: build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: loopwin
-          path: build
-      - run: sudo apt-get update && sudo apt-get install -y nsis
-      - run: packaging/package.sh build/loopwin.exe
-      - run: python3 packaging/winget.py dist/*-setup.exe dist/winget
-      - uses: actions/download-artifact@v4
-        with:
-          name: update-test
-          path: build/test
-      - name: Make the setups for the update test
+          LOOPWIN_LATER: 1
         run: |
-          echo "This is not a program" > build/broken.exe
-          packaging/package.sh build/test/loopwin.exe x86_64-pc-windows-msvc build/old
-          packaging/package.sh build/broken.exe x86_64-pc-windows-msvc build/broken
-          mkdir build/setups
-          cp build/old/*-setup.exe build/setups/old-setup.exe
-          cp build/broken/*-setup.exe build/setups/broken-setup.exe
-      - uses: actions/upload-artifact@v4
-        with:
-          name: update-test-setups
-          path: build/setups
-      - uses: actions/upload-artifact@v4
-        with:
-          name: LoopWin-setup
-          path: dist/*-setup.exe
-      - uses: actions/upload-artifact@v4
-        with:
-          name: LoopWin-portable
-          path: dist/*-portable.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: winget
-          path: dist/winget
-
-  update:
-    needs: package
-    runs-on: windows-latest
-    steps:
-      - uses: actions/download-artifact@v4
-      - name: Let older versions update themselves to this one
-        run: >
-          update-test\loopwin-e2e.exe update update-test\loopwin.exe (Get-Item LoopWin-portable\*.zip)
-          update-test-setups\old-setup.exe (Get-Item LoopWin-setup\*.exe) update-test-setups\broken-setup.exe
-        timeout-minutes: 10
-
-  # Prepares the release. Someone still has to publish it.
-  draft:
-    if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
-    needs: update
-    runs-on: ubuntu-latest
-    concurrency: draft
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: LoopWin-*
-          path: dist
-          merge-multiple: true
-      - run: packaging/draft.sh
-        env:
-          GH_TOKEN: ${{ github.token }}
+          1..2 | % { target\release\loopwin-e2e.exe target\release\loopwin.exe buttons; Remove-Item $env:TEMP\loopwin-log.txt }

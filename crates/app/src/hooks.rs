@@ -181,6 +181,17 @@ fn press_unused_key() {
 
 /// Gives a click that was held back to the app under the pointer.
 fn press_button(button: Key, steps: &[bool]) {
+    log(&format!("press {steps:?}"));
+    if std::env::var_os("LOOPWIN_LATER").is_some() {
+        let thread = HOOK_THREAD.load(Ordering::Acquire);
+        // SAFETY: a stale thread id only makes this fail
+        unsafe { PostThreadMessageW(thread, WM_APP + 9, button.0 as usize, steps.len() as isize) };
+        return;
+    }
+    press_now(button, steps);
+}
+
+fn press_now(button: Key, steps: &[bool]) {
     let input = |&down: &bool| {
         let (press, release, data) = match button {
             Key::MIDDLE_BUTTON => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, 0),
@@ -193,7 +204,8 @@ fn press_button(button: Key, steps: &[bool]) {
     };
     let inputs: Vec<INPUT> = steps.iter().map(input).collect();
     // SAFETY: the pointer, count and size describe `inputs`
-    unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<INPUT>() as i32) };
+    let sent = unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<INPUT>() as i32) };
+    log(&format!("sent {sent}"));
 }
 
 fn post_to_hook_thread(message: u32) {
@@ -248,7 +260,10 @@ fn run() {
             if GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) <= 0 {
                 return;
             }
-            if message.message == WM_TIMER {
+            if message.message == WM_APP + 9 {
+                let steps: &[bool] = if message.lParam == 2 { &[true, false] } else { &[true] };
+                press_now(Key(message.wParam as u32), steps);
+            } else if message.message == WM_TIMER {
                 with_machine(|m| m.tick(now()));
             } else if message.message == WM_REINSTALL {
                 UnhookWindowsHookEx(keyboard);
@@ -293,12 +308,28 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: WPARAM, lparam: LPARAM) 
     if code == HC_ACTION as i32 {
         // SAFETY: Windows passes a valid pointer when the code is HC_ACTION
         let info = unsafe { &*(lparam as *const MSLLHOOKSTRUCT) };
-        if info.dwExtraInfo != OUR_INPUT && on_mouse(wparam as u32, info) {
+        let middle = matches!(wparam as u32, WM_MBUTTONDOWN | WM_MBUTTONUP);
+        if middle {
+            log(&format!("hook {wparam:X} extra {:X} flags {:X} time {}", info.dwExtraInfo, info.flags, info.time));
+        }
+        let kept = info.dwExtraInfo != OUR_INPUT && on_mouse(wparam as u32, info);
+        if middle {
+            log(&format!("hook {wparam:X} kept {kept}"));
+        }
+        if kept {
             return 1;
         }
     }
     // SAFETY: passes on what Windows gave us
     unsafe { CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) }
+}
+
+fn log(text: &str) {
+    use std::io::Write;
+    let path = std::env::temp_dir().join("loopwin-log.txt");
+    if let Ok(mut f) = std::fs::OpenOptions::new().append(true).create(true).open(path) {
+        let _ = writeln!(f, "       {} loopwin {text}", now());
+    }
 }
 
 fn on_mouse(message: u32, info: &MSLLHOOKSTRUCT) -> bool {

@@ -53,6 +53,11 @@ mod windows {
         text.encode_utf16().chain([0]).collect()
     }
 
+    fn tick() -> u64 {
+        // SAFETY: always safe to call
+        unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount64() }
+    }
+
     fn wait(ms: u64) {
         sleep(Duration::from_millis(ms));
     }
@@ -92,6 +97,11 @@ mod windows {
     }
 
     unsafe extern "system" fn procedure(w: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        if matches!(message, WM_MBUTTONDOWN | WM_MBUTTONUP | WM_MBUTTONDBLCLK | WM_NCMBUTTONDOWN | WM_NCMBUTTONUP | WM_MOUSEACTIVATE | WM_CANCELMODE) {
+            // SAFETY: always safe to call
+            let extra = unsafe { GetMessageExtraInfo() };
+            println!("       {} app {:X} message {message:X} extra {extra:X} at {lparam:X}", tick(), w as usize);
+        }
         match message {
             WM_XBUTTONDOWN => _ = BACK_CLICKS.fetch_add(1, Ordering::SeqCst),
             WM_MBUTTONDOWN => _ = MIDDLE_DOWNS.fetch_add(1, Ordering::SeqCst),
@@ -245,6 +255,7 @@ mod windows {
 
     impl Checks {
         fn finish(&self) -> ! {
+            println!("{}", std::fs::read_to_string(std::env::temp_dir().join("loopwin-log.txt")).unwrap_or_default());
             if self.failed > 0 {
                 println!("{} checks failed", self.failed);
             }
@@ -334,7 +345,9 @@ mod windows {
     }
 
     fn middle(down: bool) {
+        println!("       {} test sends {down}", tick());
         mouse(if down { MOUSEEVENTF_MIDDLEDOWN } else { MOUSEEVENTF_MIDDLEUP }, 0);
+        println!("       {} test sent", tick());
     }
 
     fn middle_click() {
@@ -359,6 +372,13 @@ mod windows {
         middle_click();
         let got = middle_clicks();
         c.check("a quick middle click reaches the app once", got == (1, 1), format!(": {got:?}"));
+        for i in 0..5 {
+            wait(700);
+            println!("       {} again {i}", tick());
+            middle_click();
+            let got = middle_clicks();
+            c.check("again", got == (1, 1), format!(": {got:?}"));
+        }
         wait(300);
         c.check("and opens no menu", overlays() == 0, format!(": {} overlays", overlays()));
 
