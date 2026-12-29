@@ -367,6 +367,15 @@ mod windows {
         middle_click();
         let got = middle_clicks();
         c.check("a quick middle click reaches the app once", got == (1, 1), format!(": {got:?}"));
+        // Windows waits for LoopWin before it goes on, so this shows if the pointer stalls
+        let started = Instant::now();
+        for _ in 0..5 {
+            middle_click();
+        }
+        let took = started.elapsed();
+        c.check("without stalling the mouse", took < Duration::from_millis(700), format!(": {took:?}"));
+        let got = middle_clicks();
+        c.check("and so do five in a row", got == (5, 5), format!(": {got:?}"));
         wait(300);
         c.check("and opens no menu", overlays() == 0, format!(": {} overlays", overlays()));
 
@@ -399,15 +408,18 @@ mod windows {
         let press = || {
             key(VK_LCONTROL, true);
             key(VK_LMENU, true);
+            let started = Instant::now();
             tap(VK_LEFT);
+            let took = started.elapsed();
             let shown = overlays();
             key(VK_LMENU, false);
             key(VK_LCONTROL, false);
-            shown
+            (shown, took)
         };
-        let shown = press();
+        let (shown, took) = press();
         c.is_at("a shortcut places the window without the menu", window, left_half);
         c.check("and shows nothing", shown == 0, format!(": {shown} overlays"));
+        c.check("without stalling the keyboard", took < Duration::from_millis(200), format!(": {took:?}"));
         press();
         c.is_at("pressing it again goes to the next size", window, [l, t, left_third, b]);
         put_home(window);

@@ -436,7 +436,7 @@ fn shortcuts_work_without_the_menu() {
     r.down(Key::LEFT_ALT);
     assert!(r.down(Key::LEFT) && r.down(Key::LEFT));
     assert!(r.up(Key::LEFT));
-    assert_eq!(r.events(), [Event::SuppressMenuKey, shortcut(0, false), shortcut(0, true)]);
+    assert_eq!(r.events(), [Event::SuppressMenuKeySoon, shortcut(0, false), shortcut(0, true)]);
     r.down(Key::LEFT_SHIFT);
     assert!(!r.down(Key::LEFT), "not with other modifiers");
     r.m.reset();
@@ -448,7 +448,7 @@ fn shortcuts_work_without_the_menu() {
     r.down(Key::RIGHT_CTRL);
     r.down(Key::LEFT_ALT);
     assert!(r.down(Key::LEFT));
-    assert_eq!(r.events()[2..], [Event::SuppressMenuKey, shortcut(0, false)]);
+    assert_eq!(r.events()[2..], [Event::SuppressMenuKeySoon, shortcut(0, false)]);
 
     r.m.reset();
     r.m.paused = true;
