@@ -67,6 +67,7 @@ pub fn get(url: &str, most: u64, mut progress: impl FnMut(u64)) -> io::Result<Ve
         check(WinHttpQueryHeaders(request.0, what, null(), (&raw mut status).cast(), &mut size, first))?;
         if status != 200 {
             return Err(match status {
+                404 => io::Error::new(io::ErrorKind::NotFound, "the file isn't there"),
                 // GitHub answers a limited number of questions an hour from one network
                 403 | 429 => io::Error::other("too many questions came from your network, so try again in an hour"),
                 _ => io::Error::other(format!("the server answered with number {status}")),

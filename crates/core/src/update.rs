@@ -10,8 +10,13 @@ use sha2::{Digest, Sha256};
 use crate::report::REPOSITORY;
 use crate::settings::write_file;
 
-/// GitHub's answer for the newest release that is published. Drafts aren't in it.
-pub const NEWEST: &str = "https://api.github.com/repos/jasonr26/loop_win_rust/releases/latest";
+/// The file that describes the newest release that is published, made by `packaging/newest.py`. Drafts don't count.
+pub const NEWEST: &str = "https://github.com/jasonr26/loop_win_rust/releases/latest/download/latest.json";
+
+/// GitHub's own answer about that release, for one without the file, such as 0.5.0. It has the same form.
+///
+/// GitHub gives only 60 answers an hour to one network, so this comes second.
+pub const NEWEST_FROM_API: &str = "https://api.github.com/repos/jasonr26/loop_win_rust/releases/latest";
 
 /// What the portable version is made of. The first one is the program.
 pub const PORTABLE_FILES: [&str; 4] = ["loopwin.exe", "README.md", "LICENSE", "THIRD-PARTY-LICENSES.txt"];

@@ -7,6 +7,7 @@ Each release takes its notes from here. Lines aren't wrapped, because GitHub wou
 - **Gliding.** Windows slide into place instead of jumping, as fast as the preview. You can turn it off under **Behavior**.
 - **Snap by dragging.** Drag a window to a screen edge to snap it, with LoopWin's own preview: the sides for halves, near the corners for quarters, the top to maximize, and the bottom for thirds. It is off at first, because Windows has its own version. Turn it on under **Behavior**, where you can also turn off the one of Windows.
 - **Old size back.** A window that LoopWin snapped gets its earlier size back when you drag it away. You can turn that off too.
+- **Looking for updates** no longer fails when many people share one network, such as on a campus.
 
 ## 0.5.0
 

@@ -9,7 +9,9 @@ use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 use std::{fs, io};
 
-use loopwin_core::update::{Download, Form, NEWEST, Release, Version, remember_told, told_about, unpack};
+use loopwin_core::update::{
+    Download, Form, NEWEST, NEWEST_FROM_API, Release, Version, remember_told, told_about, unpack,
+};
 
 use crate::shared::{self, MENU_OPEN, WM_QUIT_APP, lock};
 use crate::{net, ui, win};
@@ -143,7 +145,7 @@ const MOMENT: Duration = Duration::from_millis(50);
 fn look(by_hand: bool) -> Duration {
     let before = state();
     set_state(State::Looking);
-    let found = net::get(TEST_SERVER.unwrap_or(NEWEST), MAX_ANSWER, |_| {})
+    let found = ask()
         .map_err(|e| format!("LoopWin couldn't reach GitHub: {}", describe(&e)))
         .and_then(|answer| read(&answer).ok_or_else(|| "GitHub gave an answer that LoopWin can't read.".into()));
     let (state, wait) = match found {
@@ -160,6 +162,14 @@ fn look(by_hand: bool) -> Duration {
     };
     set_state(state);
     wait
+}
+
+fn ask() -> io::Result<Vec<u8>> {
+    let get = |url| net::get(url, MAX_ANSWER, |_| {});
+    match get(TEST_SERVER.unwrap_or(NEWEST)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound && TEST_SERVER.is_none() => get(NEWEST_FROM_API),
+        answer => answer,
+    }
 }
 
 fn read(answer: &[u8]) -> Option<Release> {

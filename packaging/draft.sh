@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Puts both downloads from dist/ into a draft release on GitHub, with notes from the changelog.
+# Puts both downloads from dist/, and a file that tells LoopWin about them, into a draft release on GitHub, with notes from the changelog.
 # Only the owners see a draft. Publishing it is done by hand, on the page of the release.
 #
 # Runs on GitHub after every change, so a draft always has the latest build. Needs gh, GH_TOKEN and GITHUB_SHA.
@@ -28,6 +28,10 @@ $changes
 
 You need 64-bit Windows 10 or 11. Windows may warn about an unknown publisher, because LoopWin isn't signed.
 END
+
+# LoopWin reads this to find out about the release
+python3 packaging/newest.py "$version" "$notes" "${files[@]}" > dist/latest.json
+files+=(dist/latest.json)
 
 state=$(gh release list --limit 100 --json tagName,isDraft --jq ".[] | select(.tagName == \"$tag\") | .isDraft")
 about=(--title "LoopWin $version" --notes-file "$notes" --target "$GITHUB_SHA")
