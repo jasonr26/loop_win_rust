@@ -8,6 +8,7 @@ Each release takes its notes from here. Lines aren't wrapped, because GitHub wou
 - **Double click.** The menu can open with a double click of a mouse button, or with two quick presses of a key. Turn it on under **Trigger**.
 - **Shortcuts without the menu.** Place the window in use with keys such as Ctrl + Alt + Left, without opening the menu first. Add them on the **Keyboard** page.
 - **Tested mice.** The **Trigger** page lists mice that people have tried. **Report your mouse** opens a form on GitHub with its details filled in, so yours can join the list.
+- **Restore defaults.** Each settings page can go back to its defaults, and so can each slider on its own. If you restore a page by mistake, choose **Undo**.
 
 ## 0.6.0
 

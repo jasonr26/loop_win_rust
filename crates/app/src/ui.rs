@@ -11,7 +11,7 @@ use loopwin_core::keys::Chord;
 use loopwin_core::mice;
 use loopwin_core::report::{self, Report};
 use loopwin_core::settings::{
-    AccentSource, Animation, Keybind, SLOTS, Settings, Target, default_keybinds, default_menu_actions,
+    AccentSource, Animation, Keybind, Part, SLOTS, Settings, Target, default_keybinds, default_menu_actions,
     suggested_shortcuts,
 };
 use loopwin_core::update::{Form, Version};
@@ -189,6 +189,31 @@ pub enum Page {
     About,
 }
 
+impl Page {
+    /// The settings on it that can go back to their defaults.
+    fn part(self) -> Option<Part> {
+        Some(match self {
+            Page::Colors => Part::Colors,
+            Page::Menu => Part::Menu,
+            Page::Preview => Part::Preview,
+            Page::Trigger => Part::Trigger,
+            Page::Keys => Part::Keyboard,
+            Page::Behavior => Part::Behavior,
+            Page::About => return None,
+        })
+    }
+}
+
+/// Defaults that were just restored, kept until something else changes on that page.
+struct Restored {
+    part: Part,
+    before: Settings,
+    after: Settings,
+}
+
+/// To compare with, and to go back to.
+static DEFAULTS: LazyLock<Settings> = LazyLock::new(Settings::default);
+
 const PAGES: [(&str, &[(Page, &str)]); 3] = [
     ("Settings", &[(Page::Trigger, "Trigger"), (Page::Keys, "Keyboard"), (Page::Behavior, "Behavior")]),
     ("Look", &[(Page::Colors, "Colors"), (Page::Menu, "Radial menu"), (Page::Preview, "Preview")]),
@@ -234,6 +259,7 @@ impl Slot {
 struct App {
     page: Page,
     settings: Settings,
+    restored: Option<Restored>,
     recording: Option<Slot>,
     /// When the last unsaved change was made.
     changed_at: Option<Instant>,
@@ -259,6 +285,7 @@ impl App {
         Self {
             page: Page::Trigger,
             settings: (*shared::settings()).clone(),
+            restored: None,
             recording: None,
             changed_at: None,
             starts_with_windows: startup::is_enabled(),
@@ -339,6 +366,48 @@ impl App {
         cleared
     }
 
+    /// Changes settings back, and offers to undo that.
+    fn restore(&mut self, part: Part, change: impl FnOnce(&mut Settings)) {
+        self.stop_recording();
+        self.problem = None;
+        self.open_row = None;
+        self.open_shortcut = None;
+        let before = self.settings.clone();
+        change(&mut self.settings);
+        self.restored = Some(Restored { part, before, after: self.settings.clone() });
+    }
+
+    /// The name of the page, with a way back to its defaults.
+    fn title(&mut self, ui: &mut Ui) {
+        let name = PAGES.iter().flat_map(|(_, pages)| *pages).find(|(p, _)| *p == self.page).map_or("", |p| p.1);
+        let part = self.page.part();
+        ui.horizontal(|ui| {
+            ui.label(heading(name, 28.0));
+            let Some(part) = part.filter(|p| !self.settings.is_same(*p, &DEFAULTS)) else { return };
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(20.0);
+                if button(ui, "Restore defaults").on_hover_text("Only for this page. You can undo it.").clicked() {
+                    self.restore(part, |s| s.copy(part, &DEFAULTS));
+                }
+            });
+        });
+        // Something changed since, so going back would lose that
+        self.restored.take_if(|r| !self.settings.is_same(r.part, &r.after));
+        if self.restored.as_ref().is_some_and(|r| Some(r.part) == part) {
+            ui.horizontal(|ui| {
+                ui.label("The defaults are back.");
+                if button(ui, "Undo").clicked()
+                    && let Some(r) = self.restored.take()
+                {
+                    self.stop_recording();
+                    self.open_row = None;
+                    self.open_shortcut = None;
+                    self.settings.copy(r.part, &r.before);
+                }
+            });
+        }
+    }
+
     fn trigger_page(&mut self, ui: &mut Ui) {
         let s = &self.settings;
         let has_job = |keys: &str| Chord::parse(keys).has_mouse_button();
@@ -378,7 +447,14 @@ impl App {
             target_picker(ui, "hold target", &mut s.hold_target);
             if !s.hold_waits() {
                 line(ui);
-                slider(ui, "Delay before the menu shows", &mut s.hold_menu_delay_ms, 0..=600, " ms");
+                slider(
+                    ui,
+                    "Delay before the menu shows",
+                    &mut s.hold_menu_delay_ms,
+                    DEFAULTS.hold_menu_delay_ms,
+                    0..=600,
+                    " ms",
+                );
             }
         });
 
@@ -453,9 +529,9 @@ impl App {
             toggle(ui, "Show the radial menu", &mut s.show_menu);
             if s.show_menu {
                 line(ui);
-                slider(ui, "Thickness", &mut s.menu_thickness, 8.0..=35.0, "");
+                slider(ui, "Thickness", &mut s.menu_thickness, DEFAULTS.menu_thickness, 8.0..=35.0, "");
                 line(ui);
-                slider(ui, "Roundness", &mut s.menu_corner_radius, 5.0..=50.0, "");
+                slider(ui, "Roundness", &mut s.menu_corner_radius, DEFAULTS.menu_corner_radius, 5.0..=50.0, "");
             }
         });
 
@@ -487,9 +563,8 @@ impl App {
         });
         self.demo.focus(pointed);
         ui.add_space(8.0);
-        if button(ui, "Restore default actions").clicked() {
-            self.open_row = None;
-            self.settings.menu_actions = default_menu_actions();
+        if self.settings.menu_actions != DEFAULTS.menu_actions && button(ui, "Restore default actions").clicked() {
+            self.restore(Part::Menu, |s| s.menu_actions = default_menu_actions());
         }
     }
 
@@ -500,14 +575,22 @@ impl App {
             toggle(ui, "Show where the window will go", &mut s.show_preview);
             if s.show_preview {
                 line(ui);
-                slider(ui, "Padding", &mut s.preview_padding, 0.0..=30.0, " px");
+                slider(ui, "Padding", &mut s.preview_padding, DEFAULTS.preview_padding, 0.0..=30.0, " px");
                 line(ui);
-                slider(ui, "Corner radius", &mut s.preview_corner_radius, 0.0..=30.0, " px");
+                slider(
+                    ui,
+                    "Corner radius",
+                    &mut s.preview_corner_radius,
+                    DEFAULTS.preview_corner_radius,
+                    0.0..=30.0,
+                    " px",
+                );
                 line(ui);
-                slider(ui, "Border", &mut s.preview_border, 0.0..=10.0, " px");
+                slider(ui, "Border", &mut s.preview_border, DEFAULTS.preview_border, 0.0..=10.0, " px");
                 line(ui);
                 let mut percent = (s.preview_fill * 100.0).round();
-                if slider(ui, "Color strength", &mut percent, 0.0..=100.0, "%") {
+                if slider(ui, "Color strength", &mut percent, (DEFAULTS.preview_fill * 100.0).round(), 0.0..=100.0, "%")
+                {
                     s.preview_fill = percent / 100.0;
                 }
             }
@@ -574,7 +657,7 @@ impl App {
         card(ui, |ui| {
             toggle(ui, "Hold Shift to go through the sizes backwards", &mut s.shift_reverses_cycles);
             line(ui);
-            slider(ui, "Step to move or resize", &mut s.step_size, 5.0..=200.0, " px");
+            slider(ui, "Step to move or resize", &mut s.step_size, DEFAULTS.step_size, 5.0..=200.0, " px");
         });
 
         section(ui, "Shortcuts", "Keys that work while the menu is open. Click a row to change it.");
@@ -584,10 +667,9 @@ impl App {
             if button(ui, "Add a shortcut").clicked() {
                 self.add_keys(false);
             }
-            if button(ui, "Restore defaults").clicked() {
-                self.stop_recording();
-                self.open_row = None;
-                self.settings.keybinds = default_keybinds();
+            let changed = self.settings.keybinds != DEFAULTS.keybinds;
+            if changed && button(ui, "Restore default shortcuts").clicked() {
+                self.restore(Part::Keyboard, |s| s.keybinds = default_keybinds());
             }
         });
 
@@ -769,9 +851,9 @@ impl App {
         let s = &mut self.settings;
         section(ui, "Spacing", "");
         card(ui, |ui| {
-            slider(ui, "Between windows", &mut s.window_gap, 0.0..=60.0, " px");
+            slider(ui, "Between windows", &mut s.window_gap, DEFAULTS.window_gap, 0.0..=60.0, " px");
             line(ui);
-            slider(ui, "At the screen edges", &mut s.screen_gap, 0.0..=60.0, " px");
+            slider(ui, "At the screen edges", &mut s.screen_gap, DEFAULTS.screen_gap, 0.0..=60.0, " px");
         });
 
         section(ui, "Leave these apps alone", "");
@@ -1096,8 +1178,7 @@ impl eframe::App for App {
         }
         let body = egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 6, top: 14, bottom: 0 });
         egui::CentralPanel::default().frame(body).show(ui, |ui| {
-            let name = PAGES.iter().flat_map(|(_, pages)| *pages).find(|(p, _)| *p == self.page).map_or("", |p| p.1);
-            ui.label(heading(name, 28.0));
+            self.title(ui);
             egui::ScrollArea::vertical().id_salt(self.page as u8).auto_shrink(false).show(ui, |ui| {
                 ui.set_max_width((ui.available_width() - 14.0).min(700.0));
                 match self.page {
@@ -1352,6 +1433,7 @@ fn slider<N: egui::emath::Numeric>(
     ui: &mut Ui,
     label: &str,
     value: &mut N,
+    default: N,
     range: std::ops::RangeInclusive<N>,
     unit: &str,
 ) -> bool {
@@ -1360,14 +1442,20 @@ fn slider<N: egui::emath::Numeric>(
         let number = egui::DragValue::new(value).range(range.clone()).suffix(unit).max_decimals(0);
         let typed = boxed(ui, Kind::Field, |ui| ui.add_sized([72.0, 30.0], number)).changed();
         ui.add_space(6.0);
-        slide(ui, label, value, range) || typed
+        let moved = slide(ui, label, value, range);
+        // Last, so that nothing moves when it comes and goes
+        let reset = *value != default && back_arrow(ui, &format!("Back to {:.0}{unit}", default.to_f64()));
+        if reset {
+            *value = default;
+        }
+        moved || typed || reset
     })
 }
 
 fn slide<N: egui::emath::Numeric>(ui: &mut Ui, label: &str, value: &mut N, range: std::ops::RangeInclusive<N>) -> bool {
     const KNOB: egui::Vec2 = vec2(20.0, 20.0);
     // A long label needs some room beside it
-    let width = (ui.available_width() - 14.0).clamp(90.0, 150.0);
+    let width = (ui.available_width() - 14.0 - BACK_ARROW - ui.spacing().item_spacing.x).clamp(80.0, 150.0);
     let (area, mut response) = ui.allocate_exact_size(vec2(width, 30.0), egui::Sense::click_and_drag());
     let (low, high) = (range.start().to_f64(), range.end().to_f64());
     let way = area.shrink2(vec2(KNOB.x / 2.0, 0.0));
@@ -1481,7 +1569,7 @@ fn press_options(ui: &mut Ui, keys: &str, twice: &mut bool, keeps_job: &mut bool
     ui.label(RichText::new(text).weak());
     if *keeps_job && !*twice {
         line(ui);
-        slider(ui, "Hold this long to open the menu", wait_ms, 50..=600, " ms");
+        slider(ui, "Hold this long to open the menu", wait_ms, DEFAULTS.button_wait_ms, 50..=600, " ms");
         ui.label(RichText::new("Moving toward a side opens it right away.").weak());
     }
 }
@@ -1549,6 +1637,29 @@ fn tray(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
 /// A button that stays in the background until it is pointed at.
 fn quiet_button(ui: &mut Ui, text: &str) -> egui::Response {
     ui.add(egui::Button::new(RichText::new(text)).frame_when_inactive(false))
+}
+
+const BACK_ARROW: f32 = 24.0;
+
+/// A small round arrow that takes one setting back to its default.
+fn back_arrow(ui: &mut Ui, name: &str) -> bool {
+    let (area, response) = ui.allocate_exact_size(egui::Vec2::splat(BACK_ARROW), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    let ink = ui.visuals().text_color();
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    ui.painter().rect_filled(area, 6, ink.gamma_multiply(0.10 * hover));
+    if response.has_focus() {
+        focus_ring(ui, area);
+    }
+    let pen = egui::Stroke::new(1.5, ink.gamma_multiply(0.55 + 0.45 * hover));
+    // Three quarters of a circle against the clock, from the right to the arrowhead at the left
+    let at = |degrees: f32| area.center() + 5.5 * egui::Vec2::angled(degrees.to_radians());
+    let arc = (0..=20).map(|i| at(150.0 - 285.0 * i as f32 / 20.0)).collect();
+    ui.painter().add(egui::Shape::line(arc, pen));
+    let tip = at(-135.0);
+    ui.painter().line_segment([tip, tip + vec2(0.0, -4.5)], pen);
+    ui.painter().line_segment([tip, tip + vec2(4.5, 0.0)], pen);
+    response.on_hover_text(name).clicked()
 }
 
 /// A small cross to take something out of a list.

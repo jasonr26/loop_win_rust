@@ -155,6 +155,21 @@ pub fn default_keybinds() -> Vec<Keybind> {
     ]
 }
 
+/// The settings that are on one page, so that they can go back to their defaults together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Trigger,
+    Keyboard,
+    Behavior,
+    Colors,
+    Menu,
+    Preview,
+}
+
+impl Part {
+    pub const ALL: [Part; 6] = [Part::Trigger, Part::Keyboard, Part::Behavior, Part::Colors, Part::Menu, Part::Preview];
+}
+
 /// Offered on the Keyboard page. Not there from the start, since other apps may use the same keys.
 pub fn suggested_shortcuts() -> Vec<Keybind> {
     let same_with_more_keys = |k: &Keybind| Keybind { keys: format!("Ctrl + Alt + {}", k.keys), ..k.clone() };
@@ -227,6 +242,33 @@ impl Settings {
         self.preview_corner_radius = self.preview_corner_radius.clamp(0.0, 50.0);
         self.preview_border = self.preview_border.clamp(0.0, 20.0);
         self.preview_fill = self.preview_fill.clamp(0.0, 1.0);
+    }
+
+    /// Takes over one part of other settings.
+    pub fn copy(&mut self, part: Part, from: &Settings) {
+        macro_rules! copy {
+            ($($field:ident)*) => {{ $(self.$field = from.$field.clone();)* }};
+        }
+        match part {
+            Part::Trigger => copy!(
+                click_trigger click_target click_twice click_keeps_job
+                hold_trigger hold_target hold_twice hold_keeps_job hold_menu_delay_ms button_wait_ms
+            ),
+            Part::Keyboard => copy!(shift_reverses_cycles step_size keybinds shortcuts),
+            Part::Behavior => copy!(
+                move_to_pointer_screen focus_after_move restart_cycles animation glide restore_on_drag drag_to_snap
+                windows_snaps_too window_gap screen_gap ignore_fullscreen excluded_apps
+            ),
+            Part::Colors => copy!(accent_source accent use_gradient gradient glass),
+            Part::Menu => copy!(show_menu menu_thickness menu_corner_radius menu_actions),
+            Part::Preview => copy!(show_preview preview_padding preview_corner_radius preview_border preview_fill),
+        }
+    }
+
+    pub fn is_same(&self, part: Part, other: &Settings) -> bool {
+        let mut copy = self.clone();
+        copy.copy(part, other);
+        copy == *self
     }
 
     /// Whether the hold trigger is a mouse button that is held back for a while, to see if it is meant for the menu.
