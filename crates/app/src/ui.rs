@@ -415,11 +415,11 @@ impl App {
         let has_job = |keys: &str| Chord::parse(keys).has_mouse_button();
         let waits = has_job(&s.click_trigger) && s.click_keeps_job;
         let how = match (s.click_twice, waits) {
-            (true, _) => "Click twice, move toward a side, then click to place the window.",
-            (_, true) => "Press a little longer, move toward a side, then click to place the window.",
-            _ => "Click once, move toward a side, then click to place the window.",
+            (true, _) => "Click twice and hold, move toward a side, and let go. Or click twice, move, and click again.",
+            (_, true) => "Hold it, move toward a side, and let go. A quick click keeps its normal job.",
+            _ => "Hold it, move toward a side, and let go. Or click it, move, and click again.",
         };
-        section(ui, "Open with a click", how);
+        section(ui, "Your trigger", how);
         card(ui, |ui| {
             let keys = self.settings.click_trigger.clone();
             if self.recorder(ui, Slot::Click, &keys) {
@@ -485,7 +485,7 @@ impl App {
                 "Turn the wheel to go through the sizes of the chosen side.",
                 "Right-click or press Esc to close the menu without moving anything.",
                 "Press the trigger again to place the window, the same as a left click.",
-                "Press and drag toward a side in one go, and let go to place the window.",
+                "If you let go of the trigger without moving, the menu stays open. Move, then click to place the window.",
             ] {
                 ui.label(format!("•  {text}"));
             }
@@ -968,20 +968,18 @@ impl App {
         };
         let mut go_to = None;
 
-        section(ui, "The menu", "Point, flick, done.");
+        section(ui, "The menu", "Hold, flick, let go.");
         card(ui, |ui| {
-            topic(ui, Topic::Open, "1.  Open it", &mut |ui| {
+            topic(ui, Topic::Open, "1.  Hold your trigger", &mut |ui| {
                 if s.click_trigger.is_empty() {
-                    ui.label("Choose a mouse button or a key to open the menu with. Then click it over any window.");
+                    ui.label("Choose a mouse button or a key to open the menu with. Then hold it over any window.");
                     if button(ui, "Choose a button").clicked() {
                         go_to = Some(Page::Trigger);
                     }
                 } else {
-                    let waits = s.click_keeps_job && Chord::parse(&s.click_trigger).has_mouse_button();
-                    ui.label(match (s.click_twice, waits) {
-                        (true, _) => "Point at a window and click this twice:",
-                        (_, true) => "Point at a window and press this a little longer than a click:",
-                        _ => "Point at a window and click this:",
+                    ui.label(match s.click_twice {
+                        true => "Point at a window. Click this twice, and hold it the second time:",
+                        false => "Point at a window and hold this:",
                     });
                     keycaps(ui, &s.click_trigger);
                 }
@@ -994,16 +992,19 @@ impl App {
                 }
             });
             line(ui);
-            topic(ui, Topic::Choose, "2.  Pick a side", &mut |ui| {
+            topic(ui, Topic::Choose, "2.  Flick and let go", &mut |ui| {
                 ui.label(
                     "Move toward a side or a corner. Move just a little for the middle, which maximizes at first.",
                 );
-                ui.label("Click to place the window. If you are holding the button or key, let go instead.");
+                ui.label("Let go, and the window glides into place.");
+                if !s.click_trigger.is_empty() {
+                    ui.label(RichText::new("Rather not hold it? Let go before you move, then click to place.").weak());
+                }
                 ui.label(RichText::new("Right-click or press Esc to change nothing.").weak());
             });
             line(ui);
             topic(ui, Topic::Sizes, "3.  Change the size", &mut |ui| {
-                ui.label("Turn the wheel before you click: a half, a third, two thirds.");
+                ui.label("Turn the wheel before you let go: a half, a third, two thirds.");
                 ui.label("Picking the same side again later does the same.");
             });
             line(ui);

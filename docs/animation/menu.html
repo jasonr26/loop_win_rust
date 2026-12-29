@@ -25,7 +25,7 @@ const HIDDEN = [W - STRIP, ...RIGHT.slice(1)], OUT = [W - RIGHT[2], ...RIGHT.sli
 const REST = [330, 640], FIRST = [410, 330], SECOND = [820, 500], THIRD = [430, 470];
 
 // What happens when, in seconds
-const T = { click: 1.3, flick: 2.1, place: 3.1, press: 4.9, swing: 5.4, release: 6.2, ctrl: 7.4, stash: 8.1, point: 9.0, leave: 11.1, end: 12.9 };
+const T = { hold: 1.4, flick: 2.2, place: 3.2, press: 4.9, swing: 5.4, release: 6.2, ctrl: 7.4, stash: 8.1, point: 9.0, leave: 11.1, end: 12.9 };
 
 const pointer = t => through(t, REST, [
   [0.4, 0.7, FIRST], [T.flick, 0.25, [FIRST[0] - 75, FIRST[1]]], [3.9, 0.7, SECOND],
@@ -37,12 +37,12 @@ const photos = t => through(t, PHOTOS, [
   [T.leave + 0.5, 0.35, HIDDEN], [T.end, 0.5, PHOTOS]]);
 
 const CAPTIONS = [
-  [0.9, T.flick - 0.1, 'Click your trigger'],
-  [T.flick - 0.1, T.place - 0.25, 'Flick to a side'],
-  [T.place - 0.25, 4.1, 'Click to place it'],
-  [T.press - 0.3, T.swing - 0.05, 'Or hold it…'],
-  [T.swing - 0.05, T.release - 0.1, '…flick…'],
-  [T.release - 0.1, 7.0, '…and let go'],
+  [1.0, T.flick - 0.05, 'Hold your trigger'],
+  [T.flick - 0.05, T.place - 0.1, 'Flick to a side'],
+  [T.place - 0.1, T.place + 0.9, 'Let go'],
+  [T.press - 0.3, T.swing - 0.05, 'Hold'],
+  [T.swing - 0.05, T.release - 0.1, 'Flick'],
+  [T.release - 0.1, 7.0, 'Let go'],
   [T.ctrl - 0.3, T.point - 0.1, 'Stash a window at the edge', 'keys'],
   [T.point - 0.1, T.leave - 0.1, 'Point at it, and it slides out'],
   [T.leave - 0.1, T.end - 0.2, 'Move away, and it hides'],
@@ -182,18 +182,17 @@ function arrow([x, y]) {
   c.lineJoin = 'round'; c.strokeStyle = '#222'; c.lineWidth = 2; c.stroke(); c.fillStyle = '#fff'; c.fill();
   c.restore();
 }
-function mouse(x, y, used) {
+function mouse(x, y, held) {
   const w = 42, h = 62, lit = '#ffb400', pen = '#3a3f55';
   c.save(); c.translate(x, y);
   c.save(); c.beginPath(); c.roundRect(0, 0, w, h, 21); c.clip();
   c.fillStyle = '#fff'; c.fillRect(0, 0, w, h);
-  if (used === 'left') { c.fillStyle = lit; c.fillRect(0, 0, w / 2, 27); }
   c.strokeStyle = pen; c.lineWidth = 2;
   c.beginPath(); c.moveTo(0, 27); c.lineTo(w, 27); c.moveTo(w / 2, 0); c.lineTo(w / 2, 27); c.stroke();
   c.restore();
   box(0, 0, w, h, 21, null, pen, 2.5);
   box(w / 2 - 4, 7, 8, 14, 4, '#d9deea', pen, 2);
-  box(w / 2 - 6, 31, 12, 9, 3, used === 'trigger' ? lit : '#d9deea', pen, 2);
+  box(w / 2 - 6, 31, 12, 9, 3, held ? lit : '#d9deea', pen, 2);
   c.restore();
 }
 function key(s, x, y, down) {
@@ -220,9 +219,7 @@ function caption(t) {
     const first = key('Right Ctrl', x + 22, y + 22, t >= T.ctrl && t < T.stash + .3);
     key('D', x + 22 + first + 8, y + 22, t >= T.stash - .05 && t < T.stash + .2);
   } else {
-    const used = (t >= T.click && t < T.click + .25) || (t >= T.press && t < T.release) ? 'trigger'
-      : t >= T.place && t < T.place + .25 ? 'left' : null;
-    mouse(x + 22, y + 12, used);
+    mouse(x + 22, y + 12, (t >= T.hold && t < T.place) || (t >= T.press && t < T.release));
   }
   text(words, x + left + 44, y + 52, 25, '#fff', 600);
   c.restore();
@@ -238,11 +235,10 @@ function draw(t) {
   const visible = (a, b) => during(t, a, a + .18) - during(t, b, b + .18);
   preview(LEFT, visible(T.flick + .12, T.place));
   preview(RIGHT, visible(T.swing + .12, T.release));
-  menu(FIRST, t > T.flick + .12 ? 'left' : null, visible(T.click + .05, T.place));
+  menu(FIRST, t > T.flick + .12 ? 'left' : null, visible(T.hold + .1, T.place));
   menu(SECOND, t > T.swing + .12 ? 'right' : null, visible(T.press + .1, T.release));
   menu(THIRD, t > T.stash ? 'right' : null, visible(T.ctrl + .05, T.stash + .3), true);
-  press(at, t, T.click, T.click + .2);
-  press(at, t, T.place, T.place + .2);
+  press(at, t, T.hold, T.place);
   press(at, t, T.press, T.release);
   arrow(at);
   caption(t);

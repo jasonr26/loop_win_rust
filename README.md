@@ -7,7 +7,7 @@
 LoopWin makes window management on Windows simple and elegant. Open a radial menu with any mouse button or key, flick toward
 a side, and your window snaps into place. Inspired by [Loop](https://github.com/MrKai77/Loop) for macOS.
 
-![A click opens the radial menu, a flick to the left picks a side, and another click places the window there. A second window goes to the right with the button held. Then two keys stash it at the edge, where it slides out when the pointer touches it](docs/menu.gif)
+![Holding a mouse button opens the radial menu, a flick picks a side, and letting go places the window there. This puts one window on the left half and another on the right. Then two keys stash the second one at the edge, where it slides out when the pointer touches it](docs/menu.gif)
 
 ## Features
 
@@ -54,22 +54,23 @@ everything below in small moving pictures. It opens by itself the first time.
 
 | To do this | Do that |
 | --- | --- |
-| Place a window | Click your trigger, flick to a side, click again |
+| Place a window | Hold your trigger over it, flick to a side, let go |
 | Place the window you are using | Hold **Right Ctrl**, press an arrow key, let go |
 | Hide a window at the edge | Hold **Right Ctrl**, press **A**, **D** or **S**, let go |
 | See a hidden window | Point at its strip |
 | Bring it back for good | Point at its strip, then hold **Right Ctrl** and press **W** |
 | Undo | Hold **Right Ctrl**, press **Z**, let go |
 
-First, pick your trigger. On the **Trigger** page, choose **Record** under **Open with a click**, then press a mouse
+First, pick your trigger. On the **Trigger** page, choose **Record** under **Your trigger**, then press a mouse
 button or key. Now try it:
 
-1. **Click** your trigger over a window. The menu opens around the pointer.
+1. **Hold** your trigger over a window. The menu opens around the pointer.
 2. **Flick** toward a side or a corner. Move just a little to maximize.
-3. **Click** again, and the window snaps into place.
+3. **Let go**, and the window snaps into place.
 
-Or do it in one motion: press the trigger, flick, and let go. The middle, back and forward buttons work that way from the
-start, because [a quick click keeps its usual job](#which-buttons-work).
+If you would rather not hold it, let go before you move. The menu stays open, and a click places the window. With the
+middle, back and forward buttons, hold them for a moment first, because
+[a quick click keeps its usual job](#which-buttons-work).
 
 You can also hold **Right Ctrl**, then move the mouse or press an arrow key, and let go. This moves the window you are
 working in, and is ready to use without any setup.

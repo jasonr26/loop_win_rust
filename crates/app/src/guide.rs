@@ -35,7 +35,9 @@ struct Moment {
     ring: Option<(Pos2, Option<f32>, f32)>,
     pointer: Option<Pos2>,
     /// The mouse in the corner, with what is pressed.
-    mouse: Option<Option<Part>>,
+    mouse: Option<Vec<Part>>,
+    /// Whether a button is held down, which shows as a ring around the pointer.
+    held: bool,
     /// Keys, and whether they are down.
     keys: Vec<(String, bool)>,
     /// Clicks, with how long ago each was.
@@ -89,38 +91,44 @@ impl Topic {
             ring: None,
             pointer: None,
             mouse: None,
+            held: false,
             keys: Vec::new(),
             clicks: Vec::new(),
         };
         let middle = pos2(0.52, 0.45);
         match self {
             Topic::Open => {
+                let held = pressed(1.3, end - 0.3);
                 m.pointer = Some(pos2(0.16, 0.86).lerp(middle, during(t, 0.2, 1.1)));
-                m.mouse = Some(pressed(1.3, 1.6).then_some(Part::Trigger));
+                m.mouse = Some(if held { vec![Part::Trigger] } else { vec![] });
+                m.held = held;
                 m.clicks.extend(click(middle, 1.3));
                 m.ring = Some((middle, None, during(t, 1.4, 1.6) - during(t, end - 0.3, end)));
             }
             Topic::Choose => {
                 let side = pos2(0.36, 0.45);
-                m.pointer = Some(middle.lerp(side, during(t, 0.7, 1.1)));
-                m.mouse = Some(pressed(2.0, 2.3).then_some(Part::Left));
-                m.clicks.extend(click(side, 2.0));
-                let shows = during(t, 0.1, 0.3) - during(t, 2.1, 2.3);
-                m.ring = Some((middle, (t > 0.9).then_some(270.0), shows));
-                m.preview = Some((LEFT_HALF, during(t, 0.9, 1.1) - during(t, 2.1, 2.3)));
-                m.window = through(t, HOME, &[(2.05, LEFT_HALF), (end - 0.4, HOME)]);
+                let held = pressed(0.3, 2.2);
+                m.pointer = Some(middle.lerp(side, during(t, 0.9, 1.2)));
+                m.mouse = Some(if held { vec![Part::Trigger] } else { vec![] });
+                m.held = held;
+                m.clicks.extend(click(middle, 0.3).filter(|_| t < 0.9));
+                let shows = during(t, 0.4, 0.6) - during(t, 2.2, 2.4);
+                m.ring = Some((middle, (t > 1.0).then_some(270.0), shows));
+                m.preview = Some((LEFT_HALF, during(t, 1.0, 1.2) - during(t, 2.2, 2.4)));
+                m.window = through(t, HOME, &[(2.25, LEFT_HALF), (end - 0.4, HOME)]);
             }
             Topic::Sizes => {
                 let side = pos2(0.36, 0.45);
                 let (third, more) = (frame(0.0, 0.0, 1.0 / 3.0, 1.0), frame(0.0, 0.0, 2.0 / 3.0, 1.0));
+                let held = pressed(0.0, 2.9);
                 m.pointer = Some(side);
-                m.mouse = Some(match t {
-                    _ if pressed(0.8, 1.1) || pressed(1.8, 2.1) => Some(Part::Wheel),
-                    _ if pressed(2.9, 3.2) => Some(Part::Left),
-                    _ => None,
-                });
-                m.clicks.extend(click(side, 2.9));
-                let shows = during(t, 0.0, 0.2) - during(t, 3.0, 3.2);
+                m.held = held;
+                let mut used = if held { vec![Part::Trigger] } else { vec![] };
+                if pressed(0.8, 1.1) || pressed(1.8, 2.1) {
+                    used.push(Part::Wheel);
+                }
+                m.mouse = Some(used);
+                let shows = during(t, 0.0, 0.2) - during(t, 2.9, 3.1);
                 m.ring = Some((middle, Some(270.0), shows));
                 m.preview = Some((through(t, LEFT_HALF, &[(0.85, third), (1.85, more)]), shows));
                 m.window = through(t, HOME, &[(2.95, more), (end - 0.4, HOME)]);
@@ -153,7 +161,8 @@ impl Topic {
                 let way = during(t, 0.7, 1.7);
                 let at = grip.lerp(edge, way);
                 m.pointer = Some(if t < end - 0.4 { at } else { edge.lerp(grip, during(t, end - 0.4, end)) });
-                m.mouse = Some(pressed(0.5, 2.5).then_some(Part::Left));
+                m.held = pressed(0.5, 2.5);
+                m.mouse = Some(if m.held { vec![Part::Left] } else { vec![] });
                 m.clicks.extend(click(grip, 0.5));
                 m.preview = Some((LEFT_HALF, during(t, 1.6, 1.8) - during(t, 2.5, 2.7)));
                 let dragged = HOME.translate(at - grip);
@@ -169,7 +178,7 @@ impl Topic {
                 if t < 1.5 {
                     m.keys = vec![(hold.into(), pressed(0.4, 1.1)), (stash.into(), pressed(0.7, 1.0))];
                 } else {
-                    m.mouse = Some(None);
+                    m.mouse = Some(vec![]);
                 }
                 m.window = through(t, HOME, &[(1.1, hidden), (2.4, out), (4.5, hidden), (end - 0.4, HOME)]);
             }
@@ -228,12 +237,15 @@ fn paint(painter: &Painter, area: Rect, m: &Moment, accent: Paint, dark: bool) {
         painter.circle_stroke(at(p), (4.0 + 14.0 * gone) * s, ring);
     }
     if let Some(p) = m.pointer {
+        if m.held {
+            painter.circle(at(p), 7.0 * s, color(0.5).gamma_multiply(0.25), Stroke::new(2.0 * s, color(0.5)));
+        }
         pointer(painter, at(p), s);
     }
 
     let bottom = area.bottom() - 8.0 * s;
-    if let Some(part) = m.mouse {
-        mouse(painter, pos2(area.right() - 21.0 * s, bottom - 17.0 * s), s, part, color(0.3));
+    if let Some(used) = &m.mouse {
+        mouse(painter, pos2(area.right() - 21.0 * s, bottom - 17.0 * s), s, used, color(0.3));
     }
     if !m.keys.is_empty() {
         keys(painter, pos2(area.center().x, bottom - 9.0 * s), s, &m.keys, color(0.3));
@@ -279,14 +291,14 @@ fn pointer(painter: &Painter, tip: Pos2, s: f32) {
 }
 
 /// A mouse seen from above, with the part in use filled.
-fn mouse(painter: &Painter, center: Pos2, s: f32, used: Option<Part>, accent: Color32) {
+fn mouse(painter: &Painter, center: Pos2, s: f32, used: &[Part], accent: Color32) {
     let ink = Color32::from_gray(70);
     let r = Rect::from_center_size(center, vec2(23.0, 34.0) * s);
     let round = 11.0 * s;
     painter.rect_filled(r.expand(1.5 * s), round + 1.5 * s, Color32::from_black_alpha(45));
     painter.rect_filled(r, round, Color32::WHITE);
     let split = r.top() + 14.0 * s;
-    if used == Some(Part::Left) {
+    if used.contains(&Part::Left) {
         let corner = egui::CornerRadius { nw: round as u8, ne: 0, sw: 0, se: 0 };
         painter.rect_filled(Rect::from_min_max(r.min, pos2(center.x, split)), corner, accent);
     }
@@ -296,7 +308,7 @@ fn mouse(painter: &Painter, center: Pos2, s: f32, used: Option<Part>, accent: Co
     painter.rect_stroke(r, round, pen, StrokeKind::Middle);
     let button = |y: f32, size: Vec2, part: Part| {
         let b = Rect::from_center_size(pos2(center.x, r.top() + y * s), size * s);
-        let fill = if used == Some(part) { accent } else { Color32::from_gray(225) };
+        let fill = if used.contains(&part) { accent } else { Color32::from_gray(225) };
         painter.rect(b, 2.0 * s, fill, pen, StrokeKind::Middle);
     };
     button(7.5, vec2(4.5, 8.0), Part::Wheel);
