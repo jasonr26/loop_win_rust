@@ -18,6 +18,9 @@ jobs:
       - name: Try the finished app with a simulated mouse and keyboard
         run: target\release\loopwin-e2e.exe target\release\loopwin.exe
         timeout-minutes: 5
+      - name: Try mouse buttons that keep their job, double clicks and shortcuts
+        run: target\release\loopwin-e2e.exe target\release\loopwin.exe buttons
+        timeout-minutes: 5
       - name: Take a picture of the screen
         if: failure()
         run: |

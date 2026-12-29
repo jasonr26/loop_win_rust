@@ -115,10 +115,13 @@ impl History {
 /// The last of the nine slots.
 pub const MIDDLE_SLOT: usize = 8;
 
+/// How far the menu reaches from its middle, at 100% scale.
+pub const MENU_RADIUS: f64 = 50.0;
+
 /// Which slot the pointer is over, or `None` while it is still too close to where the menu opened.
 pub fn slot_at(dx: f64, dy: f64, thickness: f64, scale: f64) -> Option<usize> {
     let distance = dx.hypot(dy) / scale;
-    if distance > 50.0 - thickness {
+    if distance > MENU_RADIUS - thickness {
         let degrees = dx.atan2(-dy).to_degrees().rem_euclid(360.0); // 0 is up, clockwise
         return Some(((degrees + 22.5) / 45.0) as usize % 8);
     }

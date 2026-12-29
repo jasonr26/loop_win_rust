@@ -4,6 +4,7 @@ use std::{fs, io};
 use serde::{Deserialize, Serialize};
 
 use crate::action::{Action, Direction::*};
+use crate::keys::Chord;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Target {
@@ -63,6 +64,14 @@ pub struct Settings {
     pub click_target: Target,
     pub hold_trigger: String,
     pub hold_target: Target,
+    /// Whether the menu opens with the second of two quick presses.
+    pub click_twice: bool,
+    pub hold_twice: bool,
+    /// Whether a mouse button still does its normal job when it is pressed quickly. Only for buttons that Windows sees.
+    pub click_keeps_job: bool,
+    pub hold_keeps_job: bool,
+    /// How long such a button is held before the menu opens.
+    pub button_wait_ms: u64,
     /// Keeps the menu from flashing when the hold trigger is used for something else.
     pub hold_menu_delay_ms: u64,
 
@@ -104,6 +113,8 @@ pub struct Settings {
     /// Eight directions clockwise from the top, then the middle.
     pub menu_actions: Vec<Action>,
     pub keybinds: Vec<Keybind>,
+    /// Keys that place the window in use without opening the menu.
+    pub shortcuts: Vec<Keybind>,
 
     /// Asks GitHub for a newer version now and then.
     pub check_updates: bool,
@@ -144,6 +155,12 @@ pub fn default_keybinds() -> Vec<Keybind> {
     ]
 }
 
+/// Offered on the Keyboard page. Not there from the start, since other apps may use the same keys.
+pub fn suggested_shortcuts() -> Vec<Keybind> {
+    let same_with_more_keys = |k: &Keybind| Keybind { keys: format!("Ctrl + Alt + {}", k.keys), ..k.clone() };
+    default_keybinds().iter().filter(|k| !k.keys.contains('+')).map(same_with_more_keys).collect()
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -151,6 +168,11 @@ impl Default for Settings {
             click_target: Target::UnderPointer,
             hold_trigger: "Right Ctrl".into(),
             hold_target: Target::Focused,
+            click_twice: false,
+            hold_twice: false,
+            click_keeps_job: true,
+            hold_keeps_job: true,
+            button_wait_ms: 150,
             hold_menu_delay_ms: 150,
             move_to_pointer_screen: true,
             focus_after_move: true,
@@ -181,6 +203,7 @@ impl Default for Settings {
             gradient: [0x3B, 0x82, 0xF6],
             menu_actions: default_menu_actions(),
             keybinds: default_keybinds(),
+            shortcuts: Vec::new(),
             check_updates: true,
         }
     }
@@ -194,6 +217,7 @@ impl Settings {
         self.menu_actions.extend_from_slice(&defaults[self.menu_actions.len()..]);
         self.excluded_apps.retain(|a| !a.trim().is_empty());
         self.hold_menu_delay_ms = self.hold_menu_delay_ms.min(2000);
+        self.button_wait_ms = self.button_wait_ms.clamp(50, 1000);
         self.step_size = self.step_size.clamp(1.0, 500.0);
         self.window_gap = self.window_gap.clamp(0.0, 200.0);
         self.screen_gap = self.screen_gap.clamp(0.0, 200.0);
@@ -203,6 +227,11 @@ impl Settings {
         self.preview_corner_radius = self.preview_corner_radius.clamp(0.0, 50.0);
         self.preview_border = self.preview_border.clamp(0.0, 20.0);
         self.preview_fill = self.preview_fill.clamp(0.0, 1.0);
+    }
+
+    /// Whether the hold trigger is a mouse button that is held back for a while, to see if it is meant for the menu.
+    pub fn hold_waits(&self) -> bool {
+        self.hold_keeps_job && !self.hold_twice && Chord::parse(&self.hold_trigger).has_mouse_button()
     }
 
     pub fn from_json(json: &str) -> serde_json::Result<Self> {

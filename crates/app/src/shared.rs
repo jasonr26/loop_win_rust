@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, RwLock};
 
 use loopwin_core::action::Direction;
-use loopwin_core::input::TriggerKind;
+use loopwin_core::input::{Trigger, TriggerKind};
 use loopwin_core::keys::Chord;
 use loopwin_core::session::History;
 use loopwin_core::settings::Settings;
@@ -96,10 +96,20 @@ pub fn save_settings() {
     }
 }
 
-pub fn triggers(settings: &Settings) -> [(TriggerKind, Chord); 2] {
+pub fn triggers(s: &Settings) -> [Trigger; 2] {
     [
-        (TriggerKind::Click, Chord::parse(&settings.click_trigger)),
-        (TriggerKind::Hold, Chord::parse(&settings.hold_trigger)),
+        Trigger {
+            kind: TriggerKind::Click,
+            chord: Chord::parse(&s.click_trigger),
+            twice: s.click_twice,
+            keeps_job: s.click_keeps_job,
+        },
+        Trigger {
+            kind: TriggerKind::Hold,
+            chord: Chord::parse(&s.hold_trigger),
+            twice: s.hold_twice,
+            keeps_job: s.hold_keeps_job,
+        },
     ]
 }
 

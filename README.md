@@ -15,11 +15,13 @@ a side, and your window snaps into place. Inspired by [Loop](https://github.com/
 - **Preview.** See where the window will land before you commit to it.
 - **Any trigger.** Use the middle, back or forward button, or any key. On many Logitech mice, hidden buttons such as mode
   shift work too.
+- **Normal clicks stay.** A quick click of the middle button still closes a browser tab. Hold it or flick for the menu.
+- **Double click.** Open the menu with a double click or two quick presses, if you like that better.
 - **Sizes.** Pick the same side again to go from half to a third to two thirds of the screen.
 - **Gliding.** Windows slide into place instead of jumping. You can turn that off under **Behavior**.
 - **Snap by dragging.** Drag a window to a screen edge and let go. Turn it on under **Behavior**.
 - **Original size.** Drag a snapped window, and it goes back to the size it had before.
-- **Keyboard shortcuts.** Do it all without the mouse, and choose your own keys.
+- **Keyboard shortcuts.** Do it all without the mouse, with or without the menu, and choose your own keys.
 - **Your colors.** Frosted glass in the colors of Windows, your wallpaper, one of 12 presets, or your own.
 
 The settings show every change right away in a small demo.
@@ -46,14 +48,15 @@ settings stay, and nothing is installed without that click.
 
 The settings open when you start LoopWin. Later, click its icon next to the clock to open them.
 
-First, pick your trigger. On the **Trigger** page, choose **Record** under **Open with one click**, then press a mouse
+First, pick your trigger. On the **Trigger** page, choose **Record** under **Open with a click**, then press a mouse
 button or key. Now try it:
 
 1. **Click** your trigger over a window. The menu opens around the pointer.
 2. **Flick** toward a side or a corner. Move just a little to maximize.
 3. **Click** again, and the window snaps into place.
 
-Or do it in one motion: press the trigger, flick, and let go.
+Or do it in one motion: press the trigger, flick, and let go. The middle, back and forward buttons work that way from the
+start, because [a quick click keeps its usual job](#which-buttons-work).
 
 You can also hold **Right Ctrl**, then move the mouse or press an arrow key, and let go. This moves the window you are
 working in, and is ready to use without any setup.
@@ -90,7 +93,16 @@ Press Esc before you let go to leave the window alone.
 | Hidden buttons on a Logitech mouse, such as mode shift or the gesture button | Record it. LoopWin reads it from the mouse itself, over Bluetooth, a receiver or a cable, if the mouse lets software take over its buttons. |
 | Hidden buttons on other mice | In the app that came with your mouse, set the button to press F13. Then record it. Hardly any keyboard has an F13 key, so nothing else uses it. |
 
-Your trigger button stops doing its usual job. All other buttons work as before.
+The middle, back and forward buttons keep their usual job. Click quickly, and the app under the pointer gets the click.
+Hold the button for a moment or move toward a side, and it opens the menu. Under **Trigger** you can set how long that
+moment is, or give the button to LoopWin alone, so that one quick click opens the menu.
+
+Some mice have been [tested by people](docs/mice.md). Choose **Report your mouse** on the **Trigger** page to add yours.
+
+### Shortcuts without the menu
+
+Under **Keyboard** you can also set keys that place the window in use right away, such as Ctrl + Alt + Left. There are none
+at first, because other apps may use the same keys. Each needs Ctrl, Alt or Win, or an F key.
 
 ## Privacy
 
@@ -101,7 +113,7 @@ Your trigger button stops doing its usual job. All other buttons work as before.
 - It counts how often you use each action, which you can see under **About**. The count stays on your PC.
 - For the frosted glass, it takes a small, blurred picture of the screen when the menu opens. The picture is never saved,
   and is gone when the menu closes. You can turn the glass off under **Colors**.
-- A problem report holds only the details that LoopWin shows you first, and you submit it yourself on GitHub.
+- A report about a problem or a mouse holds only the details that LoopWin shows you first, and you submit it yourself on GitHub.
 
 ## Limits
 

@@ -1,7 +1,9 @@
 //! Drives the finished program with simulated input and checks where a real window ends up.
 //!
-//! Usage: `loopwin-e2e path\to\loopwin.exe [show menu|show hold]`. Takes over the mouse and keyboard for a few seconds.
+//! Usage: `loopwin-e2e path\to\loopwin.exe [buttons|show menu|show hold]`. Takes over the mouse and keyboard for a few seconds.
 //! It uses its own settings, so yours are left alone, but quit LoopWin first.
+//!
+//! `buttons` tests triggers that keep their normal job, double clicks and shortcuts without the menu.
 //!
 //! `loopwin-e2e update ...` tests updating instead, see `update.rs`.
 
@@ -41,6 +43,8 @@ mod windows {
 
     static BACK_CLICKS: AtomicU32 = AtomicU32::new(0);
     static LEFT_CLICKS: AtomicU32 = AtomicU32::new(0);
+    static MIDDLE_DOWNS: AtomicU32 = AtomicU32::new(0);
+    static MIDDLE_UPS: AtomicU32 = AtomicU32::new(0);
     static F13_PRESSES: AtomicU32 = AtomicU32::new(0);
     const F13: u16 = 0x7C;
     const HOME: Edges = [300, 200, 900, 650];
@@ -76,6 +80,8 @@ mod windows {
     unsafe extern "system" fn procedure(w: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         match message {
             WM_XBUTTONDOWN => _ = BACK_CLICKS.fetch_add(1, Ordering::SeqCst),
+            WM_MBUTTONDOWN => _ = MIDDLE_DOWNS.fetch_add(1, Ordering::SeqCst),
+            WM_MBUTTONUP => _ = MIDDLE_UPS.fetch_add(1, Ordering::SeqCst),
             WM_LBUTTONDOWN => _ = LEFT_CLICKS.fetch_add(1, Ordering::SeqCst),
             // Wine moves windows like Windows does, but doesn't tell other programs
             WM_ENTERSIZEMOVE if is_wine() => announce(w, EVENT_SYSTEM_MOVESIZESTART),
@@ -223,6 +229,15 @@ mod windows {
         }
     }
 
+    impl Checks {
+        fn finish(&self) -> ! {
+            if self.failed > 0 {
+                println!("{} checks failed", self.failed);
+            }
+            std::process::exit(i32::from(self.failed > 0));
+        }
+    }
+
     fn overlays() -> usize {
         let class = wide("LoopWinOverlay");
         let mut found = std::ptr::null_mut();
@@ -281,17 +296,135 @@ mod windows {
     }
 
     fn start(program: &str, glide: bool) -> Child {
+        start_with(
+            program,
+            &format!(r#""click_trigger": "F13", "hold_trigger": "Right Ctrl", "glide": {glide}, "drag_to_snap": true"#),
+        )
+    }
+
+    fn start_with(program: &str, settings: &str) -> Child {
         let folder = std::env::temp_dir().join("loopwin-e2e");
         std::fs::create_dir_all(folder.join("LoopWin")).unwrap();
-        let settings = format!(
-            r#"{{ "click_trigger": "F13", "hold_trigger": "Right Ctrl", "excluded_apps": [], "check_updates": false,
-                "glide": {glide}, "drag_to_snap": true }}"#
-        );
+        let settings = format!(r#"{{ "check_updates": false, {settings} }}"#);
         std::fs::write(folder.join("LoopWin").join("settings.json"), settings).unwrap();
         let _ = std::fs::remove_file(folder.join("LoopWin").join("usage.json"));
         let child = Command::new(program).arg("--background").env("APPDATA", folder).spawn().expect("could not start");
         wait(2500);
         child
+    }
+
+    /// How often the app got the middle button pressed and let go since the last time.
+    fn middle_clicks() -> (u32, u32) {
+        wait(100);
+        (MIDDLE_DOWNS.swap(0, Ordering::SeqCst), MIDDLE_UPS.swap(0, Ordering::SeqCst))
+    }
+
+    fn middle(down: bool) {
+        mouse(if down { MOUSEEVENTF_MIDDLEDOWN } else { MOUSEEVENTF_MIDDLEUP }, 0);
+    }
+
+    fn middle_click() {
+        middle(true);
+        middle(false);
+    }
+
+    fn buttons(program: &str, window: HWND, [l, t, r, b]: Edges) -> ! {
+        let mut c = Checks { failed: 0 };
+        let (mx, left_third) = (l + (r - l) / 2, l + (r - l + 1) / 3);
+        let left_half = [l, t, mx, b];
+        let shortcuts = r#""shortcuts": [
+            { "keys": "Ctrl + Alt + Left", "action": { "direction": "Cycle", "steps": [
+                { "direction": "LeftHalf" }, { "direction": "LeftThird" }] } },
+            { "keys": "X", "action": { "direction": "Maximize" } }]"#;
+        let mut child = start_with(program, &format!(r#""hold_trigger": "Middle mouse button", {shortcuts}"#));
+
+        put_home(window);
+        let home = edges(window);
+        move_to(600, 450);
+        middle_clicks();
+        middle_click();
+        let got = middle_clicks();
+        c.check("a quick middle click reaches the app once", got == (1, 1), format!(": {got:?}"));
+        wait(300);
+        c.check("and opens no menu", overlays() == 0, format!(": {} overlays", overlays()));
+
+        middle(true);
+        wait(400);
+        c.check("holding the button opens the menu", overlays() == 1, format!(": {} overlays", overlays()));
+        move_to(520, 450);
+        middle(false);
+        c.is_at("letting go at a side places the window", window, left_half);
+        let got = middle_clicks();
+        c.check("the app gets nothing of that", got == (0, 0), format!(": {got:?}"));
+
+        put_home(window);
+        move_to(600, 450);
+        middle(true);
+        move_to(600, 540);
+        middle(false);
+        c.is_at("pressing and dragging works at once", window, [l, t + (b - t) / 2, r, b]);
+        middle_clicks();
+
+        put_home(window);
+        move_to(600, 450);
+        middle(true);
+        wait(400);
+        middle(false);
+        c.is_at("holding without moving changes nothing", window, home);
+        let got = middle_clicks();
+        c.check("and isn't a click either", got == (0, 0), format!(": {got:?}"));
+
+        let press = || {
+            key(VK_LCONTROL, true);
+            key(VK_LMENU, true);
+            tap(VK_LEFT);
+            let shown = overlays();
+            key(VK_LMENU, false);
+            key(VK_LCONTROL, false);
+            shown
+        };
+        let shown = press();
+        c.is_at("a shortcut places the window without the menu", window, left_half);
+        c.check("and shows nothing", shown == 0, format!(": {shown} overlays"));
+        press();
+        c.is_at("pressing it again goes to the next size", window, [l, t, left_third, b]);
+        put_home(window);
+        tap(b'X' as u16);
+        c.is_at("a shortcut without Ctrl, Alt or Win is ignored", window, home);
+        let _ = child.kill();
+        let _ = child.wait();
+
+        let twice = r#""click_trigger": "Middle mouse button", "click_twice": true, "hold_trigger": """#;
+        child = start_with(program, twice);
+        put_home(window);
+        move_to(600, 450);
+        middle_clicks();
+        middle_click();
+        wait(900);
+        let got = middle_clicks();
+        c.check("with a double click, a single one reaches the app", got == (1, 1), format!(": {got:?}"));
+        c.check("without a menu", overlays() == 0, format!(": {} overlays", overlays()));
+        middle_click();
+        middle_click();
+        wait(150);
+        c.check("the double click opens the menu", overlays() == 1, format!(": {} overlays", overlays()));
+        move_to(520, 450);
+        click();
+        c.is_at("and a click places the window", window, left_half);
+        let got = middle_clicks();
+        c.check("the app gets nothing of the double click", got == (0, 0), format!(": {got:?}"));
+        put_home(window);
+        move_to(600, 450);
+        middle(true);
+        move_to(500, 500);
+        let got = middle_clicks();
+        c.check("dragging with the button reaches the app", got == (1, 0), format!(": {got:?}"));
+        middle(false);
+        let got = middle_clicks();
+        c.check("and so does letting go", got == (0, 1), format!(": {got:?}"));
+        c.check("the program is still running", matches!(child.try_wait(), Ok(None)), String::new());
+        let _ = child.kill();
+        c.finish()
     }
 
     pub fn main() {
@@ -300,14 +433,16 @@ mod windows {
         unsafe { SetProcessDPIAware() };
         let other = open_window("Other window");
         let window = open_window("Test window");
-        let mut program = start(&arguments[0], true);
-
         let mut work = RECT::default();
         // SAFETY: the pointer outlives the call
         unsafe { SystemParametersInfoW(SPI_GETWORKAREA, 0, (&raw mut work).cast(), 0) };
         let (l, t, r, b) = (work.left, work.top, work.right, work.bottom);
         let (mx, my) = (l + (r - l) / 2, t + (b - t) / 2);
         let left_half = [l, t, mx, b];
+        if arguments.get(1).is_some_and(|a| a == "buttons") {
+            buttons(&arguments[0], window, [l, t, r, b]);
+        }
+        let mut program = start(&arguments[0], true);
 
         if let Some(what) = arguments.get(2) {
             put_home(window);
@@ -542,10 +677,6 @@ mod windows {
         c.is_at("with gliding off the window arrives too", window, left_half);
         c.check("in one jump", seen.len() <= 3, format!(": {seen:?}"));
         let _ = program.kill();
-
-        if c.failed > 0 {
-            println!("{} checks failed", c.failed);
-        }
-        std::process::exit(i32::from(c.failed > 0));
+        c.finish();
     }
 }

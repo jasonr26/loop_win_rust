@@ -7,10 +7,12 @@ use std::time::{Duration, Instant};
 use eframe::egui::{self, Color32, RichText, Ui, ViewportCommand, vec2};
 use loopwin_core::action::{Action, Anchor, CustomSize, Direction, GROUPS};
 use loopwin_core::input::RecordWhat;
-use loopwin_core::keys::{Chord, Key};
+use loopwin_core::keys::Chord;
+use loopwin_core::mice;
 use loopwin_core::report::{self, Report};
 use loopwin_core::settings::{
     AccentSource, Animation, Keybind, SLOTS, Settings, Target, default_keybinds, default_menu_actions,
+    suggested_shortcuts,
 };
 use loopwin_core::update::{Form, Version};
 use winit::platform::windows::EventLoopBuilderExtWindows;
@@ -215,6 +217,18 @@ enum Slot {
     Click,
     Hold,
     Keybind(usize),
+    /// Keys that work without the menu.
+    Shortcut(usize),
+}
+
+impl Slot {
+    fn row(without_menu: bool, i: usize) -> Slot {
+        if without_menu { Slot::Shortcut(i) } else { Slot::Keybind(i) }
+    }
+
+    fn is_trigger(self) -> bool {
+        matches!(self, Slot::Click | Slot::Hold)
+    }
 }
 
 struct App {
@@ -228,8 +242,10 @@ struct App {
     problem: Option<String>,
     /// The row that is open for changes on the pages with actions.
     open_row: Option<usize>,
+    /// The same for the shortcuts that work without the menu.
+    open_shortcut: Option<usize>,
     icon: Option<egui::TextureHandle>,
-    /// Shown while a problem is being reported.
+    /// Shown while a problem or a mouse is being reported.
     report: Option<Report>,
     copied_at: Option<Instant>,
     demo: Demo,
@@ -249,6 +265,7 @@ impl App {
             new_app: String::new(),
             problem: None,
             open_row: None,
+            open_shortcut: None,
             icon: None,
             report: None,
             copied_at: None,
@@ -270,14 +287,24 @@ impl App {
                     k.keys = text;
                 }
             }
+            Slot::Shortcut(_) if !chord.works_without_menu() => {
+                self.problem = Some(format!("{text} is needed for typing. Add Ctrl, Alt or Win, or use an F key."));
+            }
+            Slot::Shortcut(i) => {
+                let used = self.settings.shortcuts.iter().enumerate().any(|(j, k)| j != i && k.keys == text);
+                if used || text == self.settings.click_trigger || text == self.settings.hold_trigger {
+                    self.problem = Some(format!("{text} already does something else in LoopWin."));
+                } else if let Some(k) = self.settings.shortcuts.get_mut(i) {
+                    k.keys = text;
+                }
+            }
         }
     }
 
     fn record(&mut self, slot: Slot) {
         self.problem = None;
         self.recording = Some(slot);
-        let keybind = matches!(slot, Slot::Keybind(_));
-        hooks::start_recording(if keybind { RecordWhat::Keybind } else { RecordWhat::Trigger });
+        hooks::start_recording(if slot.is_trigger() { RecordWhat::Trigger } else { RecordWhat::Keybind });
     }
 
     fn stop_recording(&mut self) {
@@ -290,10 +317,7 @@ impl App {
         let mut cleared = false;
         ui.horizontal(|ui| {
             if self.recording == Some(slot) {
-                let hint = match slot {
-                    Slot::Keybind(_) => "Press the keys now",
-                    _ => "Press the mouse button or keys now",
-                };
+                let hint = if slot.is_trigger() { "Press the mouse button or keys now" } else { "Press the keys now" };
                 ui.label(RichText::new(hint).strong().color(ui.visuals().hyperlink_color));
                 if button(ui, "Cancel").clicked() {
                     self.stop_recording();
@@ -308,7 +332,7 @@ impl App {
             if button(ui, if keys.is_empty() { "Record" } else { "Change" }).clicked() {
                 self.record(slot);
             }
-            if !keys.is_empty() && !matches!(slot, Slot::Keybind(_)) && button(ui, "Clear").clicked() {
+            if !keys.is_empty() && slot.is_trigger() && button(ui, "Clear").clicked() {
                 cleared = true;
             }
         });
@@ -316,38 +340,54 @@ impl App {
     }
 
     fn trigger_page(&mut self, ui: &mut Ui) {
-        section(ui, "Open with one click", "Click once, move toward a side, then click to place the window.");
+        let s = &self.settings;
+        let has_job = |keys: &str| Chord::parse(keys).has_mouse_button();
+        let waits = has_job(&s.click_trigger) && s.click_keeps_job;
+        let how = match (s.click_twice, waits) {
+            (true, _) => "Click twice, move toward a side, then click to place the window.",
+            (_, true) => "Press a little longer, move toward a side, then click to place the window.",
+            _ => "Click once, move toward a side, then click to place the window.",
+        };
+        section(ui, "Open with a click", how);
         card(ui, |ui| {
             let keys = self.settings.click_trigger.clone();
             if self.recorder(ui, Slot::Click, &keys) {
                 self.settings.click_trigger.clear();
             }
+            let s = &mut self.settings;
             trigger_notes(ui, &keys, self.recording == Some(Slot::Click));
+            press_options(ui, &keys, &mut s.click_twice, &mut s.click_keeps_job, &mut s.button_wait_ms);
             line(ui);
-            target_picker(ui, "click target", &mut self.settings.click_target);
+            target_picker(ui, "click target", &mut s.click_target);
         });
 
-        section(
-            ui,
-            "Open while holding",
-            "Hold it and move the mouse or press an arrow key. Let go to place the window.",
-        );
+        let how = match self.settings.hold_twice {
+            true => "Press twice and hold, then move the mouse or press an arrow key. Let go to place the window.",
+            false => "Hold it and move the mouse or press an arrow key. Let go to place the window.",
+        };
+        section(ui, "Open while holding", how);
         card(ui, |ui| {
             let keys = self.settings.hold_trigger.clone();
             if self.recorder(ui, Slot::Hold, &keys) {
                 self.settings.hold_trigger.clear();
             }
+            let s = &mut self.settings;
             trigger_notes(ui, &keys, self.recording == Some(Slot::Hold));
+            press_options(ui, &keys, &mut s.hold_twice, &mut s.hold_keeps_job, &mut s.button_wait_ms);
             line(ui);
-            target_picker(ui, "hold target", &mut self.settings.hold_target);
-            line(ui);
-            slider(ui, "Delay before the menu shows", &mut self.settings.hold_menu_delay_ms, 0..=600, " ms");
+            target_picker(ui, "hold target", &mut s.hold_target);
+            if !s.hold_waits() {
+                line(ui);
+                slider(ui, "Delay before the menu shows", &mut s.hold_menu_delay_ms, 0..=600, " ms");
+            }
         });
 
         if let Some(problem) = &self.problem {
             ui.add_space(6.0);
             warn(ui, problem);
         }
+
+        self.tested_mice(ui);
 
         ui.add_space(12.0);
         ui.collapsing("Nothing happens when I press my mouse button", |ui| {
@@ -371,6 +411,38 @@ impl App {
             ] {
                 ui.label(format!("•  {text}"));
             }
+        });
+    }
+
+    fn tested_mice(&mut self, ui: &mut Ui) {
+        section(ui, "Tested mice", "Mice that people have tried. Others work too, as long as Windows sees the button.");
+        card(ui, |ui| {
+            let mice = hid::status().mice;
+            let yours = mice.iter().find_map(|m| mice::find(&m.name));
+            for t in mice::tested() {
+                row(ui, t.name, |ui| {
+                    ui.label(RichText::new(t.buttons).weak());
+                    if yours == Some(t) {
+                        ui.label(RichText::new("Yours").color(ui.visuals().hyperlink_color));
+                    }
+                });
+                line(ui);
+            }
+            let name = if self.report.is_some() { "Close" } else { "Report your mouse" };
+            if row(ui, "Does your mouse work with LoopWin?", |ui| button(ui, name).clicked()) {
+                self.set_reporting(self.report.is_none());
+            }
+            if self.report.is_some() {
+                let text = match yours {
+                    Some(_) => {
+                        "Your mouse is already on the list. A report still helps if other buttons work, or don't."
+                    }
+                    None => "Tell others which of its buttons work. Your report can then add it to the list.",
+                };
+                ui.label(text);
+            }
+            self.report_details(ui, true);
+            link(ui, "See the newest list on GitHub", mice::LIST_URL);
         });
     }
 
@@ -506,15 +578,73 @@ impl App {
         });
 
         section(ui, "Shortcuts", "Keys that work while the menu is open. Click a row to change it.");
+        self.key_list(ui, false);
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            if button(ui, "Add a shortcut").clicked() {
+                self.add_keys(false);
+            }
+            if button(ui, "Restore defaults").clicked() {
+                self.stop_recording();
+                self.open_row = None;
+                self.settings.keybinds = default_keybinds();
+            }
+        });
+
+        section(
+            ui,
+            "Shortcuts without the menu",
+            "Keys that place the window in use right away. Repeat them to go through the sizes.",
+        );
+        if !self.settings.shortcuts.is_empty() {
+            self.key_list(ui, true);
+        }
+        if let Some(problem) = &self.problem {
+            ui.add_space(6.0);
+            warn(ui, problem);
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            // Another one with the same name is above
+            ui.push_id("without menu", |ui| {
+                if button(ui, "Add a shortcut").clicked() {
+                    self.add_keys(true);
+                }
+                if self.settings.shortcuts.is_empty() && button(ui, "Add Ctrl + Alt with the arrow keys").clicked() {
+                    self.settings.shortcuts = suggested_shortcuts();
+                }
+            });
+        });
+    }
+
+    fn keys_of(&mut self, without_menu: bool) -> (&mut Vec<Keybind>, &mut Option<usize>) {
+        if without_menu {
+            (&mut self.settings.shortcuts, &mut self.open_shortcut)
+        } else {
+            (&mut self.settings.keybinds, &mut self.open_row)
+        }
+    }
+
+    fn add_keys(&mut self, without_menu: bool) {
+        let (list, open) = self.keys_of(without_menu);
+        list.push(Keybind { keys: String::new(), action: Direction::Maximize.into() });
+        let last = list.len() - 1;
+        *open = Some(last);
+        self.record(Slot::row(without_menu, last));
+    }
+
+    /// Keys with what they do, one per row.
+    fn key_list(&mut self, ui: &mut Ui, without_menu: bool) {
         let mut remove = None;
         card(ui, |ui| {
-            for i in 0..self.settings.keybinds.len() {
+            for i in 0..self.keys_of(without_menu).0.len() {
                 if i > 0 {
                     line(ui);
                 }
-                ui.push_id(("key", i), |ui| {
-                    let open = self.open_row == Some(i);
-                    let Keybind { keys, action } = self.settings.keybinds[i].clone();
+                ui.push_id(("key", without_menu, i), |ui| {
+                    let (list, open_row) = self.keys_of(without_menu);
+                    let open = *open_row == Some(i);
+                    let Keybind { keys, action } = list[i].clone();
                     let shown_keys = |ui: &mut Ui| {
                         if keys.is_empty() {
                             ui.weak("Not set");
@@ -523,16 +653,16 @@ impl App {
                         }
                     };
                     if action_row(ui, open, &keys, &action, shown_keys) {
+                        *open_row = if open { None } else { Some(i) };
                         self.stop_recording();
-                        self.open_row = if open { None } else { Some(i) };
                     }
                     if open {
                         tray(ui, |ui| {
                             ui.horizontal(|ui| {
                                 cell(ui, "Keys", 52.0);
-                                self.recorder(ui, Slot::Keybind(i), &keys);
+                                self.recorder(ui, Slot::row(without_menu, i), &keys);
                             });
-                            action_editor(ui, &mut self.settings.keybinds[i].action);
+                            action_editor(ui, &mut self.keys_of(without_menu).0[i].action);
                             divider(ui);
                             if quiet_button(ui, "Remove this shortcut").clicked() {
                                 remove = Some(i);
@@ -544,22 +674,10 @@ impl App {
         });
         if let Some(i) = remove {
             self.stop_recording();
-            self.open_row = None;
-            self.settings.keybinds.remove(i);
+            let (list, open_row) = self.keys_of(without_menu);
+            *open_row = None;
+            list.remove(i);
         }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if button(ui, "Add a shortcut").clicked() {
-                self.settings.keybinds.push(Keybind { keys: String::new(), action: Direction::Maximize.into() });
-                self.open_row = Some(self.settings.keybinds.len() - 1);
-                self.record(Slot::Keybind(self.settings.keybinds.len() - 1));
-            }
-            if button(ui, "Restore defaults").clicked() {
-                self.stop_recording();
-                self.open_row = None;
-                self.settings.keybinds = default_keybinds();
-            }
-        });
     }
 
     fn animation(&mut self, ui: &mut Ui) {
@@ -730,7 +848,7 @@ impl App {
             if row(ui, "Is something not working?", |ui| button(ui, name).clicked()) {
                 self.set_reporting(self.report.is_none());
             }
-            self.report_details(ui);
+            self.report_details(ui, false);
         });
         section(ui, "Your use", "");
         card(ui, |ui| {
@@ -859,8 +977,16 @@ impl App {
             ),
             windows: win::version(),
             screens: win::screens(),
-            click_trigger: self.settings.click_trigger.clone(),
-            hold_trigger: self.settings.hold_trigger.clone(),
+            click_trigger: trigger_text(
+                &self.settings.click_trigger,
+                self.settings.click_twice,
+                self.settings.click_keeps_job,
+            ),
+            hold_trigger: trigger_text(
+                &self.settings.hold_trigger,
+                self.settings.hold_twice,
+                self.settings.hold_keeps_job,
+            ),
             logitech: None,
             pointers: win::pointers(),
         });
@@ -869,14 +995,15 @@ impl App {
     }
 
     /// Shows exactly what goes into a report, before anything leaves the PC.
-    fn report_details(&mut self, ui: &mut Ui) {
+    fn report_details(&mut self, ui: &mut Ui, about_mouse: bool) {
         let Some(report) = &mut self.report else { return };
         let status = hid::status();
         report.logitech = status.ready.then_some(status.mice);
-        let details = report.to_string();
-        ui.label(
-            "These details help to find the cause. Reports are public, so your name, files and apps aren't in them.",
-        );
+        let details = if about_mouse { report.mouse_details() } else { report.to_string() };
+        let mice = report.logitech.iter().flatten();
+        let model = mice.map(|m| m.name.clone()).find(|name| about_mouse && !name.is_empty());
+        let why = if about_mouse { "These details are added." } else { "These details help to find the cause." };
+        ui.label(format!("{why} Reports are public, so your name, files and apps aren't in them."));
         let c = fluent::colors(ui.visuals().dark_mode);
         egui::Frame::new().fill(c.hover).corner_radius(ROUND).inner_margin(egui::Margin::same(12)).show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -884,7 +1011,10 @@ impl App {
         });
         ui.horizontal(|ui| {
             if button(ui, "Continue on GitHub").clicked() {
-                win::open_link(&report::form(&details));
+                win::open_link(&match about_mouse {
+                    true => report::mouse_form(model.as_deref(), &details),
+                    false => report::form(&details),
+                });
             }
             let copied = self.copied_at.is_some_and(|at| at.elapsed() < Duration::from_secs(2));
             if button(ui, if copied { "Copied" } else { "Copy details" }).clicked() {
@@ -920,6 +1050,7 @@ impl App {
             self.page = page;
             self.problem = None;
             self.open_row = None;
+            self.open_shortcut = None;
             self.demo.focus(None);
             self.stop_recording();
             self.set_reporting(false);
@@ -1326,9 +1457,45 @@ fn trigger_notes(ui: &mut Ui, keys: &str, recording: bool) {
             warn(ui, "The mouse isn't connected, or it is asleep. Move it to wake it up.");
         }
     }
-    if chord.keys().any(|k| matches!(k, Key::BACK_BUTTON | Key::FORWARD_BUTTON | Key::MIDDLE_BUTTON)) {
-        ui.label(RichText::new("This button stops doing its normal job in other apps.").weak());
+}
+
+/// Settings for how a trigger has to be pressed.
+fn press_options(ui: &mut Ui, keys: &str, twice: &mut bool, keeps_job: &mut bool, wait_ms: &mut u64) {
+    if keys.is_empty() {
+        return;
     }
+    let chord = Chord::parse(keys);
+    let is_button = chord.keys().any(|k| k.is_mouse_button() || k.logitech_control().is_some());
+    line(ui);
+    toggle(ui, if is_button { "Needs a double click" } else { "Needs two quick presses" }, twice);
+    if !chord.has_mouse_button() {
+        return;
+    }
+    line(ui);
+    toggle(ui, "Keep the button's normal job", keeps_job);
+    let text = match (*keeps_job, *twice) {
+        (false, _) => "This button stops doing its normal job in other apps.",
+        (_, true) => "A single click does what it always did, such as closing a browser tab, after a short pause.",
+        _ => "A quick click does what it always did, such as closing a browser tab.",
+    };
+    ui.label(RichText::new(text).weak());
+    if *keeps_job && !*twice {
+        line(ui);
+        slider(ui, "Hold this long to open the menu", wait_ms, 50..=600, " ms");
+        ui.label(RichText::new("Moving toward a side opens it right away.").weak());
+    }
+}
+
+/// How a report describes a trigger.
+fn trigger_text(keys: &str, twice: bool, keeps_job: bool) -> String {
+    let mut text = keys.to_owned();
+    if !keys.is_empty() && twice {
+        text.push_str(", double click");
+    }
+    if Chord::parse(keys).has_mouse_button() && keeps_job {
+        text.push_str(", keeps its normal job");
+    }
+    text
 }
 
 /// One line that sums up an action, with something on the left to tell it by. Returns whether it was clicked.

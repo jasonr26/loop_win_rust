@@ -9,6 +9,8 @@ use std::sync::{LazyLock, Mutex};
 
 use loopwin_core::input::{Event, Machine, RecordWhat};
 use loopwin_core::keys::{Chord, Key};
+use loopwin_core::session::MENU_RADIUS;
+use loopwin_core::settings::Keybind;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
@@ -39,7 +41,7 @@ static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
 static POINTER: Mutex<Pointer> = Mutex::new(Pointer { origin: (0, 0), last: (0.0, 0.0), past_edge: (0.0, 0.0) });
 
 struct Pointer {
-    /// Where the menu was opened.
+    /// Where the menu was opened, or where the button that may open it was pressed.
     origin: (i32, i32),
     /// Where the pointer would be if screens had no edges.
     last: (f64, f64),
@@ -67,8 +69,9 @@ fn with_machine<R>(work: impl FnOnce(&mut Machine) -> R) -> R {
         let mut machine = lock(&MACHINE);
         let mouse_before = machine.needs_mouse();
         let recording_before = machine.is_recording();
+        let deadline_before = machine.deadline();
         let result = work(&mut machine);
-        if machine.needs_mouse() != mouse_before {
+        if machine.needs_mouse() != mouse_before || machine.deadline() != deadline_before {
             post_to_hook_thread(WM_UPDATE_HOOKS);
         }
         if machine.is_recording() != recording_before {
@@ -84,11 +87,14 @@ fn with_machine<R>(work: impl FnOnce(&mut Machine) -> R) -> R {
     for event in events {
         match event {
             Event::SuppressMenuKey => press_unused_key(),
-            Event::Open(_) => {
+            Event::Click(button) => press_button(button, &[true, false]),
+            Event::Press(button) => press_button(button, &[true]),
+            Event::Follow => {
                 let origin = win::cursor_position();
                 let last = (origin.0 as f64, origin.1 as f64);
                 *lock(&POINTER) = Pointer { origin, last, past_edge: (0.0, 0.0) };
-                queue.push_back(event);
+                let scale = win::screen_at(origin.0, origin.1).map_or(1.0, |s| s.scale);
+                lock(&MACHINE).side_distance = (MENU_RADIUS - shared::settings().menu_thickness) * scale;
             }
             // Only the latest position matters
             Event::Pointer { .. } if matches!(queue.back(), Some(Event::Pointer { .. })) => {
@@ -110,9 +116,13 @@ pub fn take_events() -> VecDeque<Event> {
 pub fn configure() {
     let settings = shared::settings();
     let triggers = shared::triggers(&settings);
-    hid::set_wanted(triggers.iter().flat_map(|(_, c)| c.keys()).filter_map(Key::logitech_control).collect());
+    hid::set_wanted(triggers.iter().flat_map(|t| t.chord.keys()).filter_map(Key::logitech_control).collect());
     with_machine(|m| {
-        m.configure(triggers, settings.keybinds.iter().map(|k| Chord::parse(&k.keys)), settings.shift_reverses_cycles);
+        let chords = |list: &[Keybind]| -> Vec<Chord> { list.iter().map(|k| Chord::parse(&k.keys)).collect() };
+        m.configure(triggers, chords(&settings.keybinds), chords(&settings.shortcuts), settings.shift_reverses_cycles);
+        m.wait_ms = settings.button_wait_ms;
+        // SAFETY: always safe to call
+        m.twice_ms = unsafe { GetDoubleClickTime() } as u64;
     });
 }
 
@@ -169,6 +179,23 @@ fn press_unused_key() {
     unsafe { SendInput(2, inputs.as_ptr(), size_of::<INPUT>() as i32) };
 }
 
+/// Gives a click that was held back to the app under the pointer.
+fn press_button(button: Key, steps: &[bool]) {
+    let input = |&down: &bool| {
+        let (press, release, data) = match button {
+            Key::MIDDLE_BUTTON => (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, 0),
+            Key::BACK_BUTTON => (MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, XBUTTON1),
+            _ => (MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, XBUTTON2),
+        };
+        let flags = if down { press } else { release };
+        let mi = MOUSEINPUT { dx: 0, dy: 0, mouseData: data as u32, dwFlags: flags, time: 0, dwExtraInfo: OUR_INPUT };
+        INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi } }
+    };
+    let inputs: Vec<INPUT> = steps.iter().map(input).collect();
+    // SAFETY: the pointer, count and size describe `inputs`
+    unsafe { SendInput(inputs.len() as u32, inputs.as_ptr(), size_of::<INPUT>() as i32) };
+}
+
 fn post_to_hook_thread(message: u32) {
     let thread = HOOK_THREAD.load(Ordering::Acquire);
     if thread != 0 {
@@ -199,8 +226,19 @@ fn run() {
         let (first, last) = (EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND);
         SetWinEventHook(first, last, std::ptr::null_mut(), Some(drag_hook), 0, 0, WINEVENT_OUTOFCONTEXT);
         let mut mouse: HHOOK = std::ptr::null_mut();
+        let mut timer = 0;
         loop {
-            let needed = lock(&MACHINE).needs_mouse();
+            let (needed, deadline) = {
+                let machine = lock(&MACHINE);
+                (machine.needs_mouse(), machine.deadline())
+            };
+            if timer != 0 {
+                KillTimer(std::ptr::null_mut(), timer);
+                timer = 0;
+            }
+            if let Some(at) = deadline {
+                timer = SetTimer(std::ptr::null_mut(), 0, at.saturating_sub(now()) as u32, None);
+            }
             if needed && mouse.is_null() {
                 mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), module, 0);
             } else if !needed && !mouse.is_null() {
@@ -210,7 +248,9 @@ fn run() {
             if GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) <= 0 {
                 return;
             }
-            if message.message == WM_REINSTALL {
+            if message.message == WM_TIMER {
+                with_machine(|m| m.tick(now()));
+            } else if message.message == WM_REINSTALL {
                 UnhookWindowsHookEx(keyboard);
                 keyboard = install_keyboard();
                 if !mouse.is_null() {
@@ -286,7 +326,7 @@ fn on_mouse(message: u32, info: &MSLLHOOKSTRUCT) -> bool {
 
 /// Follows the pointer past the edge of the screen, so every direction can be chosen with the menu in a corner.
 fn on_move(to: POINT) {
-    if !lock(&MACHINE).is_open() {
+    if !lock(&MACHINE).follows_pointer() {
         return;
     }
     let (dx, dy) = {
@@ -298,5 +338,5 @@ fn on_move(to: POINT) {
         let last = std::mem::replace(&mut pointer.last, next);
         (next.0 - last.0, next.1 - last.1)
     };
-    with_machine(|m| m.pointer_moved(dx, dy));
+    with_machine(|m| m.pointer_moved(dx, dy, now()));
 }

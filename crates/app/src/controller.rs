@@ -305,12 +305,14 @@ impl App {
                     self.refresh_look();
                 }
             }
+            Event::Shortcut { index, repeat } => self.run_shortcut(index, repeat),
             Event::Commit => self.commit(),
             Event::Cancel => {
                 self.open = None;
                 self.overlay.hide();
             }
-            Event::SuppressMenuKey => {}
+            // Already taken care of where they come from
+            Event::SuppressMenuKey | Event::Follow | Event::Click(_) | Event::Press(_) => {}
             Event::Recorded(chord) => ui::recorded(chord),
         }
     }
@@ -355,6 +357,8 @@ impl App {
 
         let delay = match kind {
             TriggerKind::Click => 0,
+            // The button was already held for a while
+            TriggerKind::Hold if settings.hold_waits() => 0,
             TriggerKind::Hold => settings.hold_menu_delay_ms,
         };
         accent::refresh(&settings);
@@ -385,7 +389,11 @@ impl App {
     fn commit(&mut self) {
         let Some(o) = self.open.take() else { return };
         self.overlay.hide();
-        let s = &o.session;
+        self.place(&o.session);
+    }
+
+    /// Does what was chosen.
+    fn place(&self, s: &Session) {
         let (Some(window), Some(action)) = (&s.window, &s.action) else { return };
         if action.direction == NoAction {
             return;
@@ -412,6 +420,25 @@ impl App {
             returns_to,
             focus: self.settings.focus_after_move,
         });
+    }
+
+    /// Places the window in use without the menu.
+    fn run_shortcut(&mut self, index: usize, repeat: bool) {
+        self.settings = shared::settings();
+        let Some(action) = self.settings.shortcuts.get(index).map(|k| k.action.clone()) else { return };
+        if self.open.is_some() || (repeat && !action.direction.is_incremental()) {
+            return;
+        }
+        self.drag = None;
+        let Some(window) = win::focused_window().filter(|&w| !is_excluded(w, &self.settings)) else { return };
+        // Keys say nothing about where the pointer is, so the window stays on its own screen
+        let Some(screen) = win::screen_of(window) else { return };
+        mover::settle();
+        let mut history = shared::history();
+        let mut session = Session::new(Some(win::describe(window)), screen, win::screens(), &mut history);
+        session.choose(&action, &self.settings, &history);
+        drop(history);
+        self.place(&session);
     }
 
     fn drag_started(&mut self, window: HWND) {

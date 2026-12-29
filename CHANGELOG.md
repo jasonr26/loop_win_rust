@@ -2,6 +2,13 @@
 
 Each release takes its notes from here. Lines aren't wrapped, because GitHub would show every line break in the notes.
 
+## 0.7.0
+
+- **Mouse buttons keep their normal job.** With the middle, back or forward button as the trigger, a quick click still does what it always did, such as closing a browser tab. Hold the button or move toward a side for the menu. If you opened the menu with one quick click of such a button until now, turn off **Keep the button's normal job** on the **Trigger** page to go on that way. There you can also set how long to hold it.
+- **Double click.** The menu can open with a double click of a mouse button, or with two quick presses of a key. Turn it on under **Trigger**.
+- **Shortcuts without the menu.** Place the window in use with keys such as Ctrl + Alt + Left, without opening the menu first. Add them on the **Keyboard** page.
+- **Tested mice.** The **Trigger** page lists mice that people have tried. **Report your mouse** opens a form on GitHub with its details filled in, so yours can join the list.
+
 ## 0.6.0
 
 - **Gliding.** Windows slide into place instead of jumping, as fast as the preview. You can turn it off under **Behavior**, where the speed of all animations is now too.

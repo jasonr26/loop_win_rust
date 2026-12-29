@@ -53,9 +53,12 @@ impl fmt::Display for Windows {
     }
 }
 
+fn or_none(list: Vec<String>) -> String {
+    if list.is_empty() { "none".into() } else { list.join(", ") }
+}
+
 impl fmt::Display for Report {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let or_none = |list: Vec<String>| if list.is_empty() { "none".into() } else { list.join(", ") };
         let trigger = |keys: &str| if keys.is_empty() { "not set".into() } else { keys.to_owned() };
         let screen = |s: &Screen| format!("{} x {} at {:.0}%", s.bounds.w, s.bounds.h, s.scale * 100.0);
         writeln!(f, "LoopWin: {}", self.version)?;
@@ -63,6 +66,23 @@ impl fmt::Display for Report {
         writeln!(f, "Screens: {}", or_none(self.screens.iter().map(screen).collect()))?;
         writeln!(f, "Click trigger: {}", trigger(&self.click_trigger))?;
         writeln!(f, "Hold trigger: {}", trigger(&self.hold_trigger))?;
+        self.write_mice(f)
+    }
+}
+
+impl Report {
+    /// The part that is about the mouse.
+    pub fn mouse_details(&self) -> String {
+        struct Mice<'a>(&'a Report);
+        impl fmt::Display for Mice<'_> {
+            fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                self.0.write_mice(f)
+            }
+        }
+        format!("LoopWin: {}\nWindows: {}\n{}", self.version, self.windows, Mice(self))
+    }
+
+    fn write_mice(&self, f: &mut fmt::Formatter) -> fmt::Result {
         match &self.logitech {
             None => writeln!(f, "Logitech mouse: still looking")?,
             Some(mice) if mice.is_empty() => writeln!(f, "Logitech mouse: none with extra buttons found")?,
@@ -85,11 +105,23 @@ impl fmt::Display for Report {
     }
 }
 
-/// The form for a new report, with the details filled in.
+/// The form to report a problem, with the details filled in.
 pub fn form(details: &str) -> String {
+    fill_in("problem", "", details)
+}
+
+/// The form to report a mouse. Its model is only known for some.
+pub fn mouse_form(model: Option<&str>, details: &str) -> String {
+    let name = model.map(|m| encode(&format!("Logitech {m}")));
+    let known = name.map_or(String::new(), |n| format!("&title=Mouse%3A%20{n}&mouse={n}"));
+    fill_in("mouse", &known, details)
+}
+
+fn fill_in(template: &str, more: &str, details: &str) -> String {
     let mut lines: Vec<&str> = details.lines().collect();
     loop {
-        let url = format!("{REPOSITORY}/issues/new?template=problem.yml&details={}", encode(&lines.join("\n")));
+        let details = encode(&lines.join("\n"));
+        let url = format!("{REPOSITORY}/issues/new?template={template}.yml{more}&details={details}");
         // What comes last matters least
         if url.len() <= MAX_URL || lines.pop().is_none() {
             return url;

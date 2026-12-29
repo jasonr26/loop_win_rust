@@ -1,0 +1,41 @@
+name: Report a mouse
+description: Tell others which buttons of your mouse work with LoopWin
+title: "Mouse: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! Your mouse can then join the [list of tested mice](https://github.com/jasonr26/loop_win_rust/blob/master/docs/mice.md). Reports are public, so leave out anything private.
+  - type: input
+    id: mouse
+    attributes:
+      label: Mouse
+      description: The maker and the model, as on the box or under the mouse.
+      placeholder: Logitech MX Master 3
+    validations:
+      required: true
+  - type: textarea
+    id: works
+    attributes:
+      label: Which buttons open the menu?
+      description: Record a button on the **Trigger** page of LoopWin, then try it. List the ones that work, and the ones that don't.
+      placeholder: |
+        Works: middle, back, forward
+        Doesn't work: the button below the wheel
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Did you need another app for that?
+      description: For example, an app from the maker of the mouse that lets the button press F13.
+    validations:
+      required: false
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: LoopWin fills these in when you choose **Report your mouse** on its **Trigger** page.
+      render: text
+    validations:
+      required: false

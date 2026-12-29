@@ -1,4 +1,4 @@
-use loopwin_core::input::{Event, Machine, QUICK_CLICK_MS, RecordWhat, TriggerKind::*};
+use loopwin_core::input::{Event, Machine, QUICK_CLICK_MS, RecordWhat, Trigger, TriggerKind, TriggerKind::*};
 use loopwin_core::keys::{Chord, Key};
 
 const C: Key = Key(b'C' as u32);
@@ -12,14 +12,32 @@ struct Rig {
 
 impl Rig {
     fn new(click: &str) -> Self {
+        Self::with(Trigger { kind: Click, chord: Chord::parse(click), twice: false, keeps_job: false })
+    }
+    fn with(trigger: Trigger) -> Self {
         let mut m = Machine::default();
         m.choose_distance = 10.0;
+        m.side_distance = 28.0;
+        m.wait_ms = 150;
+        m.twice_ms = 500;
         m.configure(
-            [(Click, Chord::parse(click)), (Hold, Chord::parse("Right Ctrl"))],
+            [trigger, Trigger { kind: Hold, chord: Chord::parse("Right Ctrl"), twice: false, keeps_job: true }],
             ["Left", "Up", "Up + Left"].map(Chord::parse),
+            ["Ctrl + Alt + Left", "A", "Win + Up"].map(Chord::parse),
             true,
         );
         Rig { m, now: 10_000 }
+    }
+    /// The middle button that keeps its normal job.
+    fn middle(kind: TriggerKind, twice: bool) -> Self {
+        Self::with(Trigger { kind, chord: Chord::parse("Middle mouse button"), twice, keeps_job: true })
+    }
+    fn wait_and_tick(&mut self, ms: u64) {
+        self.now += ms;
+        self.m.tick(self.now);
+    }
+    fn moved(&mut self, dx: f64, dy: f64) {
+        self.m.pointer_moved(dx, dy, self.now);
     }
     fn down(&mut self, k: Key) -> bool {
         self.now += 10;
@@ -33,7 +51,9 @@ impl Rig {
         self.now += ms;
     }
     fn events(&mut self) -> Vec<Event> {
-        std::mem::take(&mut self.m.events)
+        let mut events = std::mem::take(&mut self.m.events);
+        events.retain(|e| *e != Event::Follow);
+        events
     }
 }
 
@@ -46,7 +66,7 @@ fn a_quick_click_stays_open_until_the_next_click() {
         assert!(r.up(key));
         assert_eq!(r.events(), [Event::Open(Click)]);
         r.wait(5_000);
-        r.m.pointer_moved(80.0, 0.0);
+        r.moved(80.0, 0.0);
         assert!(r.down(Key::LEFT_BUTTON));
         assert_eq!(r.events(), [Event::Pointer { dx: 80.0, dy: 0.0 }, Event::Commit]);
         assert!(r.m.needs_mouse(), "the release has to be kept from the app under the pointer too");
@@ -75,7 +95,7 @@ fn holding_or_flicking_acts_on_release() {
     assert_eq!(r.events(), [Event::Open(Click), Event::Commit]);
 
     r.down(MODE_SHIFT);
-    r.m.pointer_moved(30.0, 0.0);
+    r.moved(30.0, 0.0);
     r.up(MODE_SHIFT);
     assert_eq!(r.events().last(), Some(&Event::Commit));
 }
@@ -189,7 +209,8 @@ fn the_wheel_steps_and_a_free_spinning_one_is_slowed() {
 #[test]
 fn alt_and_win_triggers_do_not_open_menus() {
     let mut r = Rig::new("");
-    r.m.configure([(Hold, Chord::parse("Left Alt"))], [], true);
+    let alt = Trigger { kind: Hold, chord: Chord::parse("Left Alt"), twice: false, keeps_job: true };
+    r.m.configure([alt], [], [], true);
     r.down(Key::LEFT_ALT);
     r.up(Key::LEFT_ALT);
     assert_eq!(r.events(), [Event::Open(Hold), Event::SuppressMenuKey, Event::Commit]);
@@ -232,4 +253,205 @@ fn every_key_name_reads_back() {
     }
     assert!(Chord::parse("Nonsense + F13").is_empty());
     assert!(Chord::parse("").is_empty());
+}
+
+const MIDDLE: Key = Key::MIDDLE_BUTTON;
+
+#[test]
+fn a_quick_press_of_a_mouse_button_keeps_its_normal_job() {
+    for kind in [Click, Hold] {
+        let mut r = Rig::middle(kind, false);
+        assert!(r.down(MIDDLE));
+        r.moved(12.0, 0.0);
+        assert_eq!(r.events(), [], "a hand is never quite still");
+        r.wait(100);
+        assert!(r.up(MIDDLE));
+        assert_eq!(r.events(), [Event::Click(MIDDLE)]);
+        r.wait_and_tick(1000);
+        assert_eq!(r.events(), []);
+        assert!(!r.m.is_open() && r.m.deadline().is_none());
+    }
+}
+
+#[test]
+fn holding_that_button_opens_the_menu() {
+    let mut r = Rig::middle(Click, false);
+    r.down(MIDDLE);
+    let due = r.m.deadline().unwrap();
+    assert_eq!(due, r.now + 150);
+    r.wait_and_tick(149);
+    assert_eq!(r.events(), []);
+    r.wait_and_tick(1);
+    let still = Event::Pointer { dx: 0.0, dy: 0.0 };
+    assert_eq!(r.events(), [Event::Open(Click), still.clone()]);
+    assert!(r.up(MIDDLE), "the app never saw it go down");
+    assert_eq!(r.events(), [], "stays open for a click");
+    r.moved(80.0, 0.0);
+    assert!(r.down(Key::LEFT_BUTTON) && r.up(Key::LEFT_BUTTON));
+    assert_eq!(r.events().last(), Some(&Event::Commit));
+
+    // The release can come before the timer does
+    let mut r = Rig::middle(Hold, false);
+    r.down(MIDDLE);
+    r.wait(200);
+    r.up(MIDDLE);
+    assert_eq!(r.events(), [Event::Open(Hold), still, Event::Commit]);
+}
+
+#[test]
+fn moving_that_button_toward_a_side_opens_the_menu_at_once() {
+    for kind in [Click, Hold] {
+        let mut r = Rig::middle(kind, false);
+        r.down(MIDDLE);
+        assert!(r.m.follows_pointer());
+        r.moved(20.0, 0.0);
+        r.moved(20.0, 0.0);
+        assert_eq!(r.events(), [Event::Open(kind), Event::Pointer { dx: 40.0, dy: 0.0 }]);
+        r.up(MIDDLE);
+        assert_eq!(r.events(), [Event::Commit]);
+    }
+}
+
+#[test]
+fn keys_and_clicks_during_the_wait_belong_to_the_menu() {
+    let mut r = Rig::middle(Hold, false);
+    r.down(MIDDLE);
+    assert!(r.down(Key::LEFT));
+    r.up(Key::LEFT);
+    r.up(MIDDLE);
+    let events = r.events();
+    assert_eq!(events[0], Event::Open(Hold));
+    assert_eq!(events[2..], [Event::Keybind { index: 0, repeat: false, reverse: false }, Event::Commit]);
+    r.down(MIDDLE);
+    assert!(r.down(Key::RIGHT_BUTTON) && r.up(Key::RIGHT_BUTTON) && r.up(MIDDLE));
+    assert_eq!(r.events().last(), Some(&Event::Cancel));
+}
+
+#[test]
+fn an_app_that_is_left_alone_gets_the_button_back() {
+    let mut r = Rig::middle(Click, false);
+    r.down(MIDDLE);
+    r.wait_and_tick(150);
+    r.events();
+    r.m.abort();
+    assert_eq!(r.events(), [Event::Press(MIDDLE)]);
+    assert!(!r.up(MIDDLE), "its release has to reach the app too");
+
+    r.down(MIDDLE);
+    r.wait_and_tick(150);
+    r.up(MIDDLE);
+    r.events();
+    r.m.abort();
+    assert_eq!(r.events(), [Event::Click(MIDDLE)]);
+}
+
+#[test]
+fn hidden_buttons_and_keys_never_wait() {
+    for name in ["Logitech mode shift button", "F13"] {
+        let mut r = Rig::with(Trigger { kind: Click, chord: Chord::parse(name), twice: false, keeps_job: true });
+        let key = Key::parse(name).unwrap();
+        r.down(key);
+        assert_eq!(r.events(), [Event::Open(Click)]);
+    }
+}
+
+#[test]
+fn two_presses_open_the_menu() {
+    for name in ["Logitech mode shift button", "F13", "Middle mouse button", "Right Alt"] {
+        let key = Key::parse(name).unwrap();
+        let mut r = Rig::with(Trigger { kind: Click, chord: Chord::parse(name), twice: true, keeps_job: true });
+        r.down(key);
+        r.up(key);
+        assert_eq!(r.events(), [], "{name}");
+        r.wait(100);
+        assert_eq!(r.down(key), !key.is_modifier());
+        r.up(key);
+        assert_eq!(r.events()[0], Event::Open(Click), "{name}");
+        assert!(r.m.is_open(), "{name}");
+        r.m.reset();
+        r.events();
+
+        // Too slow
+        for _ in 0..3 {
+            r.down(key);
+            r.up(key);
+            r.wait_and_tick(600);
+        }
+        assert!(!r.m.is_open(), "{name}");
+        assert!(!r.events().iter().any(|e| matches!(e, Event::Open(_))), "{name}");
+    }
+}
+
+#[test]
+fn a_single_press_of_a_double_click_button_keeps_its_job() {
+    let mut r = Rig::middle(Click, true);
+    r.down(MIDDLE);
+    r.up(MIDDLE);
+    r.wait_and_tick(500);
+    assert_eq!(r.events(), [Event::Click(MIDDLE)]);
+
+    // Before the pointer leaves, or the click would land somewhere else
+    r.down(MIDDLE);
+    r.up(MIDDLE);
+    r.moved(6.0, 0.0);
+    assert_eq!(r.events(), [Event::Click(MIDDLE)]);
+
+    // Held or dragged, as for scrolling
+    r.down(MIDDLE);
+    r.moved(40.0, 0.0);
+    assert_eq!(r.events(), [Event::Press(MIDDLE)]);
+    assert!(!r.up(MIDDLE));
+
+    r.down(MIDDLE);
+    r.up(MIDDLE);
+    assert!(!r.down(Key::LEFT_BUTTON));
+    assert_eq!(r.events(), [Event::Click(MIDDLE)]);
+}
+
+#[test]
+fn a_key_between_two_presses_is_not_a_double_press() {
+    let mut r = Rig::with(Trigger { kind: Click, chord: Chord::parse("Left Ctrl"), twice: true, keeps_job: true });
+    r.down(Key::LEFT_CTRL);
+    assert!(!r.down(C));
+    r.up(C);
+    r.up(Key::LEFT_CTRL);
+    r.down(Key::LEFT_CTRL);
+    assert_eq!(r.events(), []);
+
+    let mut r = Rig::with(Trigger { kind: Click, chord: Chord::parse("Ctrl + Alt"), twice: true, keeps_job: true });
+    for _ in 0..2 {
+        r.down(Key::LEFT_CTRL);
+        r.down(Key::LEFT_ALT);
+        r.up(Key::LEFT_ALT);
+        r.up(Key::LEFT_CTRL);
+    }
+    assert_eq!(r.events()[0], Event::Open(Click));
+}
+
+#[test]
+fn shortcuts_work_without_the_menu() {
+    let shortcut = |index, repeat| Event::Shortcut { index, repeat };
+    let mut r = Rig::new("F13");
+    r.down(Key::LEFT_CTRL);
+    r.down(Key::LEFT_ALT);
+    assert!(r.down(Key::LEFT) && r.down(Key::LEFT));
+    assert!(r.up(Key::LEFT));
+    assert_eq!(r.events(), [Event::SuppressMenuKey, shortcut(0, false), shortcut(0, true)]);
+    r.down(Key::LEFT_SHIFT);
+    assert!(!r.down(Key::LEFT), "not with other modifiers");
+    r.m.reset();
+    assert!(!r.down(Key(b'A' as u32)), "typing always works");
+    assert_eq!(r.events(), []);
+
+    // The hold trigger can be part of one
+    r.m.reset();
+    r.down(Key::RIGHT_CTRL);
+    r.down(Key::LEFT_ALT);
+    assert!(r.down(Key::LEFT));
+    assert_eq!(r.events()[2..], [Event::SuppressMenuKey, shortcut(0, false)]);
+
+    r.m.reset();
+    r.m.paused = true;
+    r.down(Key::WIN);
+    assert!(!r.down(Key::UP));
 }

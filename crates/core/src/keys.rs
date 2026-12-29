@@ -212,6 +212,18 @@ impl Chord {
         self.0.is_empty()
     }
 
+    /// Whether it has a mouse button that Windows sees, and that has a normal job.
+    pub fn has_mouse_button(&self) -> bool {
+        self.keys().any(Key::is_mouse_button)
+    }
+
+    /// Whether these keys can be taken at any time without getting in the way of typing.
+    pub fn works_without_menu(&self) -> bool {
+        let strong = |k: Key| matches!(k.without_side(), Key::CTRL | Key::ALT | Key::WIN);
+        let function = |k: Key| (0x70..=0x87).contains(&k.0);
+        !self.is_modifiers_only() && self.keys().any(|k| strong(k) || function(k))
+    }
+
     pub fn is_modifiers_only(&self) -> bool {
         self.keys().all(Key::is_modifier)
     }

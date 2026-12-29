@@ -1,6 +1,6 @@
 use loopwin_core::geometry::{Rect, Screen};
 use loopwin_core::hidpp::Mouse;
-use loopwin_core::report::{Pointer, Report, Windows, device_ids, form};
+use loopwin_core::report::{Pointer, Report, Windows, device_ids, form, mouse_form};
 
 fn report() -> Report {
     let screen = Rect::new(0.0, 0.0, 2560.0, 1440.0);
@@ -72,4 +72,22 @@ fn reads_only_the_maker_and_model_from_a_path() {
     assert_eq!(device_ids(low_energy), Some((0x046D, 0xB023)));
     assert_eq!(device_ids(r"\\?\Root#RDP_MOU#0000#{378de44c}"), None);
     assert_eq!(device_ids("VID_ä&PID_1"), None);
+}
+
+#[test]
+fn a_mouse_report_is_only_about_the_mouse() {
+    let details = report().mouse_details();
+    let expected = "\
+LoopWin: 0.5.0
+Windows: 11 24H2 (build 26100.4061)
+Logitech mouse: MX Master 3, receiver
+- hidden buttons: Logitech mode shift button (00C4), Logitech button 0123
+- others: 0050, 00D7
+Mice that Windows sees: 046D:C52B with 16 buttons";
+    assert_eq!(details, expected);
+    let start = "https://github.com/jasonr26/loop_win_rust/issues/new?template=mouse.yml";
+    let url = mouse_form(Some("MX Master 3"), &details);
+    let name = "Logitech%20MX%20Master%203";
+    assert!(url.starts_with(&format!("{start}&title=Mouse%3A%20{name}&mouse={name}&details=LoopWin")), "{url}");
+    assert_eq!(mouse_form(None, "A"), format!("{start}&details=A"));
 }
