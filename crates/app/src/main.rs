@@ -9,6 +9,8 @@ mod demo;
 #[cfg(windows)]
 mod fluent;
 #[cfg(windows)]
+mod guide;
+#[cfg(windows)]
 mod hid;
 #[cfg(windows)]
 mod hooks;

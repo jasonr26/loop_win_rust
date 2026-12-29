@@ -89,6 +89,16 @@ pub fn share_snapping() {
     crate::win::pause_windows_snapping(s.drag_to_snap && !s.windows_snaps_too && !PAUSED.load(Ordering::Relaxed));
 }
 
+/// Whether LoopWin never ran here before. The first call also makes sure that it is no longer so.
+pub fn is_first_start() -> bool {
+    let first = !settings_path().exists();
+    if first {
+        UNSAVED.store(true, Ordering::Release);
+        save_settings();
+    }
+    first
+}
+
 /// Writes the settings if they changed since the last time.
 pub fn save_settings() {
     if UNSAVED.swap(false, Ordering::AcqRel)

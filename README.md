@@ -7,7 +7,7 @@
 LoopWin makes window management on Windows simple and elegant. Open a radial menu with any mouse button or key, flick toward
 a side, and your window snaps into place. Inspired by [Loop](https://github.com/MrKai77/Loop) for macOS.
 
-![Two windows are placed with the radial menu: one on the left half, the other on the right half and then in the top right corner](docs/menu.gif)
+![A click opens the radial menu, a flick to the left picks a side, and another click places the window there. A second window goes to the right with the button held. Then two keys stash it at the edge, where it slides out when the pointer touches it](docs/menu.gif)
 
 ## Features
 
@@ -47,7 +47,19 @@ settings stay, and nothing is installed without that click.
 
 ## Get started
 
-The settings open when you start LoopWin. Later, click its icon next to the clock to open them.
+The settings open when you start LoopWin. Later, click its icon next to the clock to open them. The **Guide** page shows
+everything below in small moving pictures. It opens by itself the first time.
+
+![The Guide page, with a moving picture for each step](docs/guide.png)
+
+| To do this | Do that |
+| --- | --- |
+| Place a window | Click your trigger, flick to a side, click again |
+| Place the window you are using | Hold **Right Ctrl**, press an arrow key, let go |
+| Hide a window at the edge | Hold **Right Ctrl**, press **A**, **D** or **S**, let go |
+| See a hidden window | Point at its strip |
+| Bring it back for good | Point at its strip, then hold **Right Ctrl** and press **W** |
+| Undo | Hold **Right Ctrl**, press **Z**, let go |
 
 First, pick your trigger. On the **Trigger** page, choose **Record** under **Open with a click**, then press a mouse
 button or key. Now try it:

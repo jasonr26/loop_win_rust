@@ -51,6 +51,15 @@ pub fn page(painter: &egui::Painter, area: Rect, page: Page, ink: Color32) {
                 painter.circle_filled(at(x, y), 2.1 * s, ink);
             }
         }
+        Page::Guide => {
+            // An open book
+            for side in [-1.0, 1.0] {
+                let p = |x: f32, y: f32| c + vec2(side * x, y) * s;
+                let page = vec![p(0.0, -4.6), p(3.4, -6.0), p(7.8, -6.0), p(7.8, 5.0), p(3.4, 5.0), p(0.0, 6.4)];
+                painter.add(egui::Shape::line(page, pen));
+            }
+            painter.line_segment([at(12.0, 7.4), at(12.0, 18.4)], pen);
+        }
         Page::About => {
             painter.circle_stroke(c, 7.8 * s, pen);
             painter.circle_filled(at(12.0, 8.4), 1.0 * s, ink);

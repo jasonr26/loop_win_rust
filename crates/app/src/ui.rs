@@ -19,6 +19,7 @@ use winit::platform::windows::EventLoopBuilderExtWindows;
 
 use crate::demo::Demo;
 use crate::fluent::{self, Kind, ROUND, boxed, focus_ring};
+use crate::guide::{self, Topic};
 use crate::paint::Paint;
 use crate::shared::{self, lock};
 use crate::updates::{self, State};
@@ -186,6 +187,7 @@ pub enum Page {
     Trigger,
     Keys,
     Behavior,
+    Guide,
     About,
 }
 
@@ -199,7 +201,7 @@ impl Page {
             Page::Trigger => Part::Trigger,
             Page::Keys => Part::Keyboard,
             Page::Behavior => Part::Behavior,
-            Page::About => return None,
+            Page::Guide | Page::About => return None,
         })
     }
 }
@@ -217,7 +219,7 @@ static DEFAULTS: LazyLock<Settings> = LazyLock::new(Settings::default);
 const PAGES: [(&str, &[(Page, &str)]); 3] = [
     ("Settings", &[(Page::Trigger, "Trigger"), (Page::Keys, "Keyboard"), (Page::Behavior, "Behavior")]),
     ("Look", &[(Page::Colors, "Colors"), (Page::Menu, "Radial menu"), (Page::Preview, "Preview")]),
-    ("LoopWin", &[(Page::About, "About")]),
+    ("LoopWin", &[(Page::Guide, "Guide"), (Page::About, "About")]),
 ];
 
 /// Colors to pick from, each with the color it blends into.
@@ -283,7 +285,7 @@ impl App {
         // Its colors are shown even when others are in use
         accent::look_at_wallpaper();
         Self {
-            page: Page::Trigger,
+            page: if shared::is_first_start() { Page::Guide } else { Page::Trigger },
             settings: (*shared::settings()).clone(),
             restored: None,
             recording: None,
@@ -943,6 +945,137 @@ impl App {
         });
     }
 
+    /// How to use everything, with a moving picture for each part.
+    fn guide_page(&mut self, ui: &mut Ui) {
+        let s = self.settings.clone();
+        let accent = accent::paint(&s);
+        let key_for = |direction| {
+            let found = s.keybinds.iter().find(|k| k.action.direction == direction && !k.keys.is_empty());
+            found.map(|k| k.keys.as_str())
+        };
+        let hold = if s.hold_trigger.is_empty() { "Trigger" } else { &s.hold_trigger };
+        let stash = key_for(Direction::StashLeft).unwrap_or("Stash");
+        let topic = |ui: &mut Ui, topic: Topic, title: &str, text: &mut dyn FnMut(&mut Ui)| {
+            ui.horizontal_top(|ui| {
+                let width = (ui.available_width() * 0.44).clamp(150.0, 270.0).round();
+                guide::picture(ui, topic, width, accent, hold, stash);
+                ui.add_space(8.0);
+                ui.vertical(|ui| {
+                    ui.label(heading(title, 15.0));
+                    text(ui);
+                });
+            });
+        };
+        let mut go_to = None;
+
+        section(ui, "The menu", "Point, flick, done.");
+        card(ui, |ui| {
+            topic(ui, Topic::Open, "1.  Open it", &mut |ui| {
+                if s.click_trigger.is_empty() {
+                    ui.label("Choose a mouse button or a key to open the menu with. Then click it over any window.");
+                    if button(ui, "Choose a button").clicked() {
+                        go_to = Some(Page::Trigger);
+                    }
+                } else {
+                    let waits = s.click_keeps_job && Chord::parse(&s.click_trigger).has_mouse_button();
+                    ui.label(match (s.click_twice, waits) {
+                        (true, _) => "Point at a window and click this twice:",
+                        (_, true) => "Point at a window and press this a little longer than a click:",
+                        _ => "Point at a window and click this:",
+                    });
+                    keycaps(ui, &s.click_trigger);
+                }
+                if !s.hold_trigger.is_empty() {
+                    ui.label(match s.hold_target {
+                        Target::Focused => "Or hold this, for the window you are using:",
+                        Target::UnderPointer => "Or hold this:",
+                    });
+                    keycaps(ui, &s.hold_trigger);
+                }
+            });
+            line(ui);
+            topic(ui, Topic::Choose, "2.  Pick a side", &mut |ui| {
+                ui.label(
+                    "Move toward a side or a corner. Move just a little for the middle, which maximizes at first.",
+                );
+                ui.label("Click to place the window. If you are holding the button or key, let go instead.");
+                ui.label(RichText::new("Right-click or press Esc to change nothing.").weak());
+            });
+            line(ui);
+            topic(ui, Topic::Sizes, "3.  Change the size", &mut |ui| {
+                ui.label("Turn the wheel before you click: a half, a third, two thirds.");
+                ui.label("Picking the same side again later does the same.");
+            });
+            line(ui);
+            topic(ui, Topic::Keys, "Or use the keys", &mut |ui| {
+                ui.label("While the menu is open, press an arrow key for a side, or two for a corner.");
+                for (direction, text) in
+                    [(Direction::Maximize, "Maximize"), (Direction::Center, "Center"), (Direction::Undo, "Undo")]
+                {
+                    if let Some(keys) = key_for(direction) {
+                        ui.horizontal(|ui| {
+                            keycaps(ui, keys);
+                            ui.label(text);
+                        });
+                    }
+                }
+            });
+        });
+
+        section(ui, "Stash", "Keep a chat, music or notes at hand, but out of the way.");
+        card(ui, |ui| {
+            topic(ui, Topic::Stash, "Hide a window at the edge", &mut |ui| {
+                ui.label("Open the menu, then press a key:");
+                for (direction, text) in [
+                    (Direction::StashLeft, "Left edge"),
+                    (Direction::StashRight, "Right edge"),
+                    (Direction::StashBottom, "Bottom edge"),
+                    (Direction::Unstash, "Bring it back"),
+                ] {
+                    if let Some(keys) = key_for(direction) {
+                        ui.horizontal(|ui| {
+                            keycaps(ui, keys);
+                            ui.label(text);
+                        });
+                    }
+                }
+                ui.label("Point at the strip that is left, and the window slides out. Move away, and it hides again.");
+            });
+        });
+
+        section(ui, "More ways", "Both are off at first.");
+        card(ui, |ui| {
+            topic(ui, Topic::Shortcuts, "Shortcuts without the menu", &mut |ui| {
+                ui.label("Place the window you are using with one press, such as Ctrl + Alt + Left.");
+                if button(ui, "Set up shortcuts").clicked() {
+                    go_to = Some(Page::Keys);
+                }
+            });
+            line(ui);
+            topic(ui, Topic::Drag, "Snap by dragging", &mut |ui| {
+                ui.label("Drag a window to an edge of the screen and let go. Sides give halves, and corners quarters.");
+                if button(ui, "Open Behavior").clicked() {
+                    go_to = Some(Page::Behavior);
+                }
+            });
+        });
+
+        section(ui, "Good to know", "");
+        card(ui, |ui| {
+            for text in [
+                "LoopWin runs in the background. Its icon is next to the clock: click it for the settings, \
+                 right-click it to pause or quit.",
+                "Hidden windows come back when you quit LoopWin.",
+                "You can change what every side and key does, under Radial menu and Keyboard.",
+            ] {
+                ui.label(format!("•  {text}"));
+            }
+        });
+        if let Some(page) = go_to {
+            self.go_to(page);
+        }
+    }
+
     fn about_page(&mut self, ui: &mut Ui) {
         ui.add_space(8.0);
         card(ui, |ui| {
@@ -1206,7 +1339,8 @@ impl eframe::App for App {
             .show_separator_line(false)
             .frame(side)
             .show(ui, |ui| self.sidebar(ui));
-        if wide {
+        // The guide has its own pictures
+        if wide && self.page != Page::Guide {
             let space = egui::Frame::new().inner_margin(egui::Margin { left: 6, right: 16, top: 16, bottom: 16 });
             let width = (ui.available_width() - 480.0).clamp(290.0, 560.0);
             egui::Panel::right("demo")
@@ -1228,6 +1362,7 @@ impl eframe::App for App {
                     Page::Trigger => self.trigger_page(ui),
                     Page::Keys => self.keys_page(ui),
                     Page::Behavior => self.behavior_page(ui),
+                    Page::Guide => self.guide_page(ui),
                     Page::About => self.about_page(ui),
                 }
                 ui.add_space(20.0);

@@ -349,6 +349,11 @@ fn wallpaper(u: f64, v: f64, key: &Key) -> u32 {
     0xFF00_0000 | r << 16 | g << 8 | b
 }
 
+/// The empty desktop, for other pictures.
+pub fn desktop(painter: &egui::Painter, area: egui::Rect, accent: Paint, dark: bool) {
+    paint_wallpaper(painter, area, &Key { size: (0, 0), accent, dark });
+}
+
 /// Draws the desktop as shapes instead of a picture, so it costs the same at any size.
 fn paint_wallpaper(painter: &egui::Painter, area: egui::Rect, key: &Key) {
     /// Depths below the crest. The first two are a soft edge of one point.
