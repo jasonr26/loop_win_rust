@@ -9,7 +9,6 @@ Each release takes its notes from here. Lines aren't wrapped, because GitHub wou
 - **Shortcuts without the menu.** Place the window in use with keys such as Ctrl + Alt + Left, without opening the menu first. Add them on the **Keyboard** page.
 - **Tested mice.** The **Trigger** page lists mice that people have tried. **Report your mouse** opens a form on GitHub with its details filled in, so yours can join the list.
 - **Restore defaults.** Each settings page can go back to its defaults, and so can each slider on its own. If you restore a page by mistake, choose **Undo**.
-- **Fixed:** a snapped window could jump back and forth while you dragged it away and it went back to its original size.
 
 ## 0.6.0
 

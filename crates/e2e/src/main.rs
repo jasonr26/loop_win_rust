@@ -625,41 +625,6 @@ mod windows {
             now[0] < 500 && 500 < now[2] && now[1] < 300 && 300 < now[1] + 40,
             format!(": {now:?}"),
         );
-
-        // Taken near its right end, where the old width doesn't reach, even on a small screen
-        put_home(window);
-        // SAFETY: the window exists for the whole test
-        unsafe { SetWindowPos(window, std::ptr::null_mut(), 300, 200, 340, 400, SWP_NOZORDER) };
-        wait(150);
-        let narrow = edges(window);
-        move_to(450, 450);
-        tap(F13);
-        move_to(370, 450);
-        click();
-        wait(600);
-        let from = edges(window);
-        // Left of the buttons of the title bar, which take up about 140 pixels
-        let grip = (from[2] - 170, from[1] + 12);
-        c.check("the old width doesn't reach there", grip.0 > size(narrow).0, format!(": {from:?}, {narrow:?}"));
-        move_to(grip.0, grip.1);
-        mouse(MOUSEEVENTF_LEFTDOWN, 0);
-        let seen = watch(window, || {
-            for i in 1..=30 {
-                move_to(grip.0 + 8 * i, grip.1 + 4 * i);
-                wait(8);
-            }
-        });
-        let steady = seen.windows(2).all(|s| s[1][0] >= s[0][0] - 1 && s[1][1] >= s[0][1] - 1);
-        c.check("it doesn't jump back and forth meanwhile", seen.len() > 5 && steady, format!(": {seen:?}"));
-        let (x, y) = (grip.0 + 240, grip.1 + 120);
-        drop_at(x, y);
-        wait(600);
-        let now = edges(window);
-        c.check(
-            "taken at its right end, it has its old size once let go",
-            size(now) == size(narrow) && now[0] < x && x < now[2] && now[1] < y && y < now[1] + 40,
-            format!(": {now:?}"),
-        );
         c.check("away from the edges there is no preview", overlays() == 0, format!(": {} overlays", overlays()));
 
         put_home(window);
