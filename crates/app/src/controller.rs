@@ -312,7 +312,8 @@ impl App {
                 self.overlay.hide();
             }
             // Already taken care of where they come from
-            Event::SuppressMenuKey | Event::Follow | Event::Click(_) | Event::Press(_) => {}
+            Event::SuppressMenuKey | Event::SuppressMenuKeySoon | Event::Follow | Event::Click(_) | Event::Press(_) => {
+            }
             Event::Recorded(chord) => ui::recorded(chord),
         }
     }

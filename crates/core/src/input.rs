@@ -66,6 +66,8 @@ pub enum Event {
     Cancel,
     /// Keep Windows from opening a menu when an Alt or Win trigger is let go.
     SuppressMenuKey,
+    /// The same for a shortcut, while its Alt or Win is still held.
+    SuppressMenuKeySoon,
     /// The keys pressed while recording. `None` when recording was cancelled.
     Recorded(Option<Chord>),
 }
@@ -155,6 +157,10 @@ impl Machine {
         self.shortcuts =
             shortcuts.into_iter().map(|c| if c.works_without_menu() { c } else { Chord::default() }).collect();
         self.reverse_with_shift = reverse_with_shift;
+    }
+
+    pub fn is_pressed(&self, key: Key) -> bool {
+        self.pressed.contains(&key)
     }
 
     pub fn is_open(&self) -> bool {
@@ -327,7 +333,7 @@ impl Machine {
     fn shortcut(&mut self, key: Key, repeat: bool) -> bool {
         let Some(index) = self.shortcuts.iter().position(|c| self.fires(c, key)) else { return false };
         if !repeat && self.shortcuts[index].keys().any(|k| matches!(k.without_side(), Key::ALT | Key::WIN)) {
-            self.events.push(Event::SuppressMenuKey);
+            self.events.push(Event::SuppressMenuKeySoon);
         }
         self.events.push(Event::Shortcut { index, repeat });
         true

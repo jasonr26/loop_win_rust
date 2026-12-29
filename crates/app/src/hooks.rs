@@ -26,6 +26,12 @@ use crate::{hid, win};
 
 const WM_UPDATE_HOOKS: u32 = WM_APP + 1;
 const WM_REINSTALL: u32 = WM_APP + 2;
+/// Asks for a click or press of the button in `wparam`. `lparam` is 1 if a person still holds it.
+///
+/// Windows handles one mouse event at a time. Sending one while a hook still looks at another stalls the pointer for a
+/// third of a second, and then lets the other one through too. So these are sent once the hook has returned.
+const WM_PRESS_BUTTON: u32 = WM_APP + 3;
+const WM_PRESS_UNUSED_KEY: u32 = WM_APP + 4;
 /// Marks input made by this app, so it isn't taken for a person's.
 const OUR_INPUT: usize = 0x4C4F_4F50;
 /// A key code that no keyboard has and Windows ignores.
@@ -87,8 +93,9 @@ fn with_machine<R>(work: impl FnOnce(&mut Machine) -> R) -> R {
     for event in events {
         match event {
             Event::SuppressMenuKey => press_unused_key(),
-            Event::Click(button) => press_button(button, &[true, false]),
-            Event::Press(button) => press_button(button, &[true]),
+            Event::SuppressMenuKeySoon => post_to_hook_thread(WM_PRESS_UNUSED_KEY),
+            Event::Click(button) => post_about_button(button, false),
+            Event::Press(button) => post_about_button(button, true),
             Event::Follow => {
                 let origin = win::cursor_position();
                 let last = (origin.0 as f64, origin.1 as f64);
@@ -197,10 +204,18 @@ fn press_button(button: Key, steps: &[bool]) {
 }
 
 fn post_to_hook_thread(message: u32) {
+    post_with(message, 0, 0);
+}
+
+fn post_about_button(button: Key, held: bool) {
+    post_with(WM_PRESS_BUTTON, button.0 as WPARAM, held as LPARAM);
+}
+
+fn post_with(message: u32, wparam: WPARAM, lparam: LPARAM) {
     let thread = HOOK_THREAD.load(Ordering::Acquire);
     if thread != 0 {
         // SAFETY: a stale thread id only makes this fail
-        unsafe { PostThreadMessageW(thread, message, 0, 0) };
+        unsafe { PostThreadMessageW(thread, message, wparam, lparam) };
     }
 }
 
@@ -250,6 +265,13 @@ fn run() {
             }
             if message.message == WM_TIMER {
                 with_machine(|m| m.tick(now()));
+            } else if message.message == WM_PRESS_BUTTON {
+                let button = Key(message.wParam as u32);
+                // It may have been let go meanwhile. Pressing it now would leave it held for good.
+                let held = message.lParam == 1 && lock(&MACHINE).is_pressed(button);
+                press_button(button, if held { &[true] } else { &[true, false] });
+            } else if message.message == WM_PRESS_UNUSED_KEY {
+                press_unused_key();
             } else if message.message == WM_REINSTALL {
                 UnhookWindowsHookEx(keyboard);
                 keyboard = install_keyboard();
