@@ -74,6 +74,7 @@ pub fn run() {
     hooks::start();
     hooks::configure();
     startup::update_path();
+    shared::share_snapping();
     updates::start();
     if !std::env::args().any(|a| a == "--background") {
         ui::open();
@@ -260,6 +261,7 @@ impl App {
                 let paused = !PAUSED.load(Ordering::Relaxed);
                 PAUSED.store(paused, Ordering::Relaxed);
                 hooks::set_paused(paused);
+                shared::share_snapping();
                 self.tray.update();
             }
             Choice::StartWithWindows => {
@@ -274,6 +276,7 @@ impl App {
     fn quit(&self) -> ! {
         self.tray.remove();
         shared::save_settings();
+        win::pause_windows_snapping(false);
         hid::stop();
         std::process::exit(0);
     }

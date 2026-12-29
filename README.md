@@ -16,9 +16,9 @@ a side, and your window snaps into place. Inspired by [Loop](https://github.com/
 - **Any trigger.** Use the middle, back or forward button, or any key. On many Logitech mice, hidden buttons such as mode
   shift work too.
 - **Sizes.** Pick the same side again to go from half to a third to two thirds of the screen.
-- **Gliding.** Windows slide into place instead of jumping. You can turn that off.
+- **Gliding.** Windows slide into place instead of jumping. You can turn that off under **Behavior**.
 - **Snap by dragging.** Drag a window to a screen edge and let go. Turn it on under **Behavior**.
-- **Old size back.** Drag a snapped window away, and it gets the size it had before.
+- **Original size.** Drag a snapped window, and it goes back to the size it had before.
 - **Keyboard shortcuts.** Do it all without the mouse, and choose your own keys.
 - **Your colors.** Frosted glass in the colors of Windows, your wallpaper, one of 12 presets, or your own.
 
@@ -70,7 +70,8 @@ working in, and is ready to use without any setup.
 ### Snap by dragging
 
 This is off at first, because Windows has its own version. Turn on **Snap a window by dragging it to a screen edge** under
-**Behavior**. There you can also turn off the version of Windows, so you don't see two previews.
+**Behavior**. The version of Windows is paused meanwhile, so you don't see two previews. It is back as soon as you turn
+this off or quit LoopWin.
 
 | Drag to | The window gets |
 | --- | --- |

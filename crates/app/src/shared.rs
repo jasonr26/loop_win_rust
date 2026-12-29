@@ -78,6 +78,13 @@ pub fn apply_settings(new: Settings) {
     *SETTINGS.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(new);
     UNSAVED.store(true, Ordering::Release);
     crate::hooks::configure();
+    share_snapping();
+}
+
+/// Only one of LoopWin and Windows snaps dragged windows, unless a person wants both.
+pub fn share_snapping() {
+    let s = settings();
+    crate::win::pause_windows_snapping(s.drag_to_snap && !s.windows_snaps_too && !PAUSED.load(Ordering::Relaxed));
 }
 
 /// Writes the settings if they changed since the last time.

@@ -42,6 +42,33 @@ enum Task {
 
 /// A window that takes longer than this for one step can't glide.
 const SLOW: Duration = Duration::from_millis(80);
+/// The most that a glide goes on in one step, in seconds.
+const LONGEST_STEP: f64 = 0.03;
+/// Starts gently. The curves of the preview cover half of the way in the first few frames, which looks like a jump.
+const GLIDE: [f64; 4] = [0.4, 0.0, 0.2, 1.0];
+
+/// Counts the frames of an animation.
+struct Clock {
+    duration: f64,
+    passed: f64,
+    last: Instant,
+}
+
+impl Clock {
+    fn new(duration: f64) -> Self {
+        Self { duration, passed: 0.0, last: Instant::now() }
+    }
+
+    /// Waits for the next frame and returns how far it is, from 0 to 1. `None` at the end, or when something else waits.
+    fn next_frame(&mut self) -> Option<f64> {
+        win::wait_for_next_frame();
+        // After a hitch it goes on from where it was, instead of jumping ahead
+        self.passed += self.last.elapsed().as_secs_f64().min(LONGEST_STEP) * 1000.0;
+        self.last = Instant::now();
+        let hurry = HURRY.load(Ordering::Acquire) || UNFINISHED.load(Ordering::Acquire) > 1;
+        (self.passed < self.duration && !hurry).then(|| ease(self.passed / self.duration, GLIDE))
+    }
+}
 
 /// How many tasks aren't done yet.
 static UNFINISHED: AtomicUsize = AtomicUsize::new(0);
@@ -162,12 +189,12 @@ fn run(job: &Job) -> bool {
     moved
 }
 
-/// Moves a window most of the way in small steps, and returns where it should end up.
+/// Moves a window to its place in small steps, and returns where it should end up.
 ///
 /// Returns `None` if a person took hold of the window meanwhile. Whatever goes wrong otherwise is left to [`place`].
 fn glide(window: HWND, to: Rect, job: &Job) -> Option<Rect> {
     let settings = shared::settings();
-    let (duration, curve) = settings.animation.preview();
+    let duration = settings.animation.glide();
     // Windows has its own animation for maximized windows. On a screen with another scale, apps resize themselves.
     let same_scale = win::screen_of(window).is_some_and(|s| s.scale == job.screen.scale);
     // SAFETY: a stale handle gives zero
@@ -183,21 +210,15 @@ fn glide(window: HWND, to: Rect, job: &Job) -> Option<Rect> {
         return Some(to);
     }
 
-    let started = Instant::now();
+    let mut clock = Clock::new(duration);
     let mut was_free = false;
-    loop {
-        win::wait_for_next_frame();
-        let t = started.elapsed().as_secs_f64() * 1000.0 / duration;
-        if t >= 1.0 || HURRY.load(Ordering::Acquire) || UNFINISHED.load(Ordering::Acquire) > 1 {
-            break;
-        }
+    while let Some(t) = clock.next_frame() {
         // The drag that led here may not be quite over yet
         match is_held(window) {
             true if was_free => return None,
             held => was_free |= !held,
         }
-        let step = Instant::now();
-        if !set_outer(window, between(&from, &to, ease(t, curve)), border) || step.elapsed() > SLOW {
+        if !set_outer(window, between(&from, &to, t), border) || clock.last.elapsed() > SLOW {
             break;
         }
     }
@@ -245,8 +266,49 @@ fn resize(window: HWND, size: (f64, f64), pointer: (f64, f64)) {
     }
     let now = win::from_rect(win::visible_rect(window));
     let wanted = drag::with_size(now, size, pointer);
-    if !wanted.is_close_to(&now, 1.0) {
-        set_outer(window, wanted, win::invisible_border(window));
+    if wanted.is_close_to(&now, 1.0) {
+        return;
+    }
+    let border = win::invisible_border(window);
+    let settings = shared::settings();
+    if settings.glide && (now.w, now.h) != (wanted.w, wanted.h) {
+        let grip = Grip {
+            across: (wanted.x != now.x).then_some((pointer.0 - now.x) / now.w),
+            down: (wanted.y != now.y).then_some((pointer.1 - now.y) / now.h),
+        };
+        let mut clock = Clock::new(settings.animation.glide());
+        while let Some(t) = clock.next_frame()
+            && win::is_drag_button_held()
+        {
+            let size = between(&now, &wanted, t);
+            if !grip.resize(window, (size.w, size.h), border) || clock.last.elapsed() > SLOW {
+                break;
+            }
+        }
+        grip.resize(window, size, border);
+        return;
+    }
+    set_outer(window, wanted, border);
+}
+
+/// What stays under the pointer while a window changes its size, as shares of it. `None` where its edge stays instead.
+struct Grip {
+    across: Option<f64>,
+    down: Option<f64>,
+}
+
+impl Grip {
+    /// Only the size is set where possible, since the window moves with the pointer at the same time.
+    fn resize(&self, window: HWND, (w, h): (f64, f64), [left, top, right, bottom]: [i32; 4]) -> bool {
+        let (cx, cy) = win::cursor_position();
+        let now = win::window_rect(window);
+        let x = self.across.map_or(now.left, |share| (cx as f64 - share * w).round() as i32 - left);
+        let y = self.down.map_or(now.top, |share| (cy as f64 - share * h).round() as i32 - top);
+        let stays = if self.across.is_none() && self.down.is_none() { SWP_NOMOVE } else { 0 };
+        let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | stays;
+        let (w, h) = (w.round() as i32 + left + right, h.round() as i32 + top + bottom);
+        // SAFETY: a stale window handle only makes this fail
+        unsafe { SetWindowPos(window, std::ptr::null_mut(), x, y, w, h, flags) != 0 }
     }
 }
 

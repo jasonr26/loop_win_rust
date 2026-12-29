@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use loopwin_core::geometry::{Rect, Screen};
@@ -59,11 +60,33 @@ pub fn windows_snaps_at_edges() -> Option<bool> {
     on(SPI_GETWINARRANGING).then(|| on(SPI_GETDOCKMOVING))
 }
 
-/// Changes this in the settings of Windows. Its snapping with the Windows key stays.
-pub fn set_windows_snaps_at_edges(on: bool) {
-    let save = SPIF_UPDATEINIFILE | SPIF_SENDCHANGE;
-    // SAFETY: this takes the value itself in place of a pointer
-    unsafe { SystemParametersInfoW(SPI_SETDOCKMOVING, 0, on as usize as *mut _, save) };
+/// What the settings of Windows say about that, whatever goes on right now.
+fn windows_should_snap_at_edges() -> bool {
+    read_text(HKEY_CURRENT_USER, r"Control Panel\Desktop", "DockMoving").as_deref() != Some("0")
+}
+
+/// Changes it until the person signs out, or for good. Snapping with the Windows key stays as it is.
+fn set_windows_snaps_at_edges(on: bool, for_good: bool) {
+    let save = if for_good { SPIF_UPDATEINIFILE | SPIF_SENDCHANGE } else { 0 };
+    // SAFETY: this takes the value itself in place of a pointer. Microsoft's documentation asks for it there, but
+    // Windows looks at the number before it, so it goes in both places.
+    unsafe { SystemParametersInfoW(SPI_SETDOCKMOVING, on.into(), on as usize as *mut _, save) };
+}
+
+/// Turns it on in the settings of Windows.
+pub fn turn_on_windows_snapping() {
+    set_windows_snaps_at_edges(true, true);
+}
+
+/// Pauses the snapping of Windows while LoopWin does the same, and gives it back later.
+///
+/// The settings of Windows stay as they are, so even after a crash it is back at the next sign-in.
+pub fn pause_windows_snapping(pause: bool) {
+    static PAUSED_BY_US: AtomicBool = AtomicBool::new(false);
+    let was_paused = PAUSED_BY_US.swap(pause, Ordering::AcqRel);
+    if (pause || was_paused) && windows_snaps_at_edges().is_some() {
+        set_windows_snaps_at_edges(!pause && windows_should_snap_at_edges(), false);
+    }
 }
 
 /// Waits for the screen to refresh.

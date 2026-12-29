@@ -224,8 +224,6 @@ struct App {
     /// When the last unsaved change was made.
     changed_at: Option<Instant>,
     starts_with_windows: bool,
-    /// Whether Windows itself snaps windows at the screen edges. `None` when all its snapping is off.
-    windows_snaps: Option<bool>,
     new_app: String,
     problem: Option<String>,
     /// The row that is open for changes on the pages with actions.
@@ -248,7 +246,6 @@ impl App {
             recording: None,
             changed_at: None,
             starts_with_windows: startup::is_enabled(),
-            windows_snaps: win::windows_snaps_at_edges(),
             new_app: String::new(),
             problem: None,
             open_row: None,
@@ -443,25 +440,6 @@ impl App {
                 }
             }
         });
-
-        section(ui, "Animation", "How the preview and the menu move.");
-        card(ui, |ui| {
-            row(ui, "Speed", |ui| {
-                boxed(ui, Kind::Button, |ui| {
-                    let now = format!("{:?}", s.animation);
-                    egui::ComboBox::from_id_salt("speed")
-                        .icon(combo_arrow)
-                        .width(130.0)
-                        .selected_text(now)
-                        .show_ui(ui, |ui| {
-                            for a in Animation::ALL {
-                                ui.selectable_value(&mut s.animation, a, format!("{a:?}"));
-                            }
-                        })
-                        .response
-                });
-            });
-        });
     }
 
     fn colors_page(&mut self, ui: &mut Ui) {
@@ -576,17 +554,41 @@ impl App {
         });
     }
 
-    /// How windows get to their place, and what happens when they are dragged.
-    fn moving(&mut self, ui: &mut Ui) {
+    fn animation(&mut self, ui: &mut Ui) {
         let s = &mut self.settings;
-        section(ui, "Moving windows", "");
+        section(ui, "Animation", "How the preview, the menu and windows move.");
         card(ui, |ui| {
+            row(ui, "Speed", |ui| {
+                boxed(ui, Kind::Button, |ui| {
+                    let now = format!("{:?}", s.animation);
+                    egui::ComboBox::from_id_salt("speed")
+                        .icon(combo_arrow)
+                        .width(130.0)
+                        .selected_text(now)
+                        .show_ui(ui, |ui| {
+                            for a in Animation::ALL {
+                                ui.selectable_value(&mut s.animation, a, format!("{a:?}"));
+                            }
+                        })
+                        .response
+                });
+            });
+            line(ui);
             toggle(ui, "Glide windows into place", &mut s.glide);
             if s.glide && s.animation == Animation::Instant {
-                warn(ui, "Windows still jump, because the speed on the Preview page is Instant.");
+                warn(ui, "Windows still jump, because the speed is Instant.");
             }
-            line(ui);
-            toggle(ui, "Give the old size back when dragged away", &mut s.restore_on_drag);
+        });
+    }
+
+    /// What happens when a window is dragged.
+    fn dragging(&mut self, ui: &mut Ui) {
+        let s = &mut self.settings;
+        section(ui, "Dragging windows", "");
+        card(ui, |ui| {
+            toggle(ui, "Restore the original size when dragged", &mut s.restore_on_drag);
+            let text = "Drag a snapped window, and it goes back to the size it had before.";
+            ui.label(RichText::new(text).weak());
             line(ui);
             toggle(ui, "Snap a window by dragging it to a screen edge", &mut s.drag_to_snap);
             if s.drag_to_snap {
@@ -595,19 +597,22 @@ impl App {
                         .weak(),
                 );
             }
-            // Also shown while it is off, so that nobody has to look for it in Windows
-            if let Some(on) = &mut self.windows_snaps
-                && (s.drag_to_snap || !*on)
-            {
-                line(ui);
-                let changed = toggle(ui, "Let Windows snap dragged windows too", on);
-                if s.drag_to_snap && *on {
-                    warn(ui, "You would see both previews. Turning this off changes a setting of Windows.");
+            let Some(mut on) = win::windows_snaps_at_edges() else { return };
+            // Also shown while it is off for another reason, so that nobody has to look for it in Windows
+            if !s.drag_to_snap && on {
+                return;
+            }
+            line(ui);
+            let label = if s.drag_to_snap { "Let Windows snap them too" } else { "Let Windows snap dragged windows" };
+            if toggle(ui, label, &mut on) {
+                s.windows_snaps_too = on && s.drag_to_snap;
+                if on {
+                    win::turn_on_windows_snapping();
                 }
-                if changed {
-                    win::set_windows_snaps_at_edges(*on);
-                    self.windows_snaps = win::windows_snaps_at_edges();
-                }
+            }
+            if s.drag_to_snap {
+                let text = if on { "You will see both previews." } else { "Paused while LoopWin does it." };
+                ui.label(RichText::new(text).weak());
             }
         });
     }
@@ -632,7 +637,8 @@ impl App {
             }
         });
 
-        self.moving(ui);
+        self.animation(ui);
+        self.dragging(ui);
 
         let s = &mut self.settings;
         section(ui, "Spacing", "");

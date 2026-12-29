@@ -60,6 +60,14 @@ mod windows {
         }
     }
 
+    /// Whether Windows snaps windows that are dragged to an edge.
+    fn windows_snaps() -> bool {
+        let mut on = 0i32;
+        // SAFETY: the pointer outlives the call
+        unsafe { SystemParametersInfoW(SPI_GETDOCKMOVING, 0, (&raw mut on).cast(), 0) };
+        on != 0
+    }
+
     fn announce(window: HWND, event: u32) {
         // SAFETY: always safe to call
         unsafe { NotifyWinEvent(event, window, OBJID_WINDOW, 0) };
@@ -448,6 +456,7 @@ mod windows {
 
         // The drag starts in the left quarter of the title bar, so the old width still reaches the pointer
         drag(window, 500, 300);
+        wait(400);
         c.check(
             "dragging it away gives it its old size back",
             size(edges(window)) == size(home),
@@ -511,6 +520,14 @@ mod windows {
         let now = edges(window);
         c.check("and only resizes", now[0] == home[0] && now[2] > home[2], format!(": {now:?}"));
 
+        if !is_wine() {
+            let title = wide("LoopWinMain");
+            c.check("the snapping of Windows is paused meanwhile", !windows_snaps(), String::new());
+            // SAFETY: the string outlives the calls
+            unsafe { PostMessageW(FindWindowW(title.as_ptr(), std::ptr::null()), WM_CLOSE, 0, 0) };
+            wait(1500);
+            c.check("and is back once LoopWin quits", windows_snaps(), String::new());
+        }
         let _ = program.kill();
         let _ = program.wait();
         program = start(&arguments[0], false);

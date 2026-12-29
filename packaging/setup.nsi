@@ -41,6 +41,7 @@ Var WasRunning
 
 !define MUI_WELCOMEPAGE_TITLE "Set up LoopWin ${VERSION}"
 !define MUI_WELCOMEPAGE_TEXT "Window snapping, one flick away. Built in Rust.$\r$\n$\r$\nThis installs LoopWin for your account only and needs no administrator rights. Settings from an earlier version are kept.$\r$\n$\r$\nIf LoopWin is running, it is closed first."
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW ShowWelcomeIcon
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
@@ -52,6 +53,7 @@ Var WasRunning
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
 !define MUI_FINISHPAGE_SHOWREADME_TEXT "Add a shortcut to the desktop"
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION AddDesktopShortcut
+!define MUI_PAGE_CUSTOMFUNCTION_SHOW ShowFinishIcon
 !insertmacro MUI_PAGE_FINISH
 
 !insertmacro MUI_UNPAGE_CONFIRM
@@ -165,6 +167,43 @@ Section
     Exec '"$INSTDIR\loopwin.exe" --background --updated'
   ${EndIf}
 SectionEnd
+
+; Puts the icon on the side of a page. The side itself is one color, since its shape depends on the scale of the screen
+; and a picture on it would be stretched. The icon has a size for each common scale, so it is never stretched either.
+!macro ShowIcon side
+  File "/oname=$PLUGINSDIR\side.ico" "side.ico"
+  ; Left, top, right and bottom, then the width and height
+  System::Call "*(i, i, i, i) p .r0"
+  System::Call "user32::GetClientRect(p ${side}, p r0)"
+  System::Call "*$0(i, i, i .r1, i .r2)"
+  System::Free $0
+  ; About half as wide as the side, in steps of 16 pixels
+  IntOp $3 $1 / 32
+  IntOp $3 $3 * 16
+  ${If} $3 > 256
+    StrCpy $3 256
+  ${EndIf}
+  IntOp $1 $1 - $3
+  IntOp $1 $1 / 2
+  IntOp $2 $2 - $3
+  IntOp $2 $2 / 2
+  ; SS_ICON and SS_REALSIZECONTROL
+  nsDialogs::CreateControl STATIC ${WS_CHILD}|${WS_VISIBLE}|${WS_CLIPSIBLINGS}|0x43 0 $1 $2 $3 $3 ""
+  Pop $4
+  SetCtlColors $4 "" "EEF3FC"
+  System::Call "user32::LoadImageW(p 0, w '$PLUGINSDIR\side.ico', i 1, i r3, i r3, i 0x10) p .r5"
+  SendMessage $4 ${STM_SETICON} $5 0
+  ; In front of the side
+  System::Call "user32::SetWindowPos(p r4, p 0, i 0, i 0, i 0, i 0, i 0x13)"
+!macroend
+
+Function ShowWelcomeIcon
+  !insertmacro ShowIcon $mui.WelcomePage.Image
+FunctionEnd
+
+Function ShowFinishIcon
+  !insertmacro ShowIcon $mui.FinishPage.Image
+FunctionEnd
 
 Function AddDesktopShortcut
   CreateShortcut "$DESKTOP\LoopWin.lnk" "$INSTDIR\loopwin.exe"

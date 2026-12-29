@@ -146,6 +146,10 @@ impl Overlay {
             glass: s.frosted.as_ref().map(|f| (f, (area.x as i64, area.y as i64))),
         };
         let new = !self.preview.visible;
+        // While it only fades, the picture stays the same. Drawing it again takes long on a large screen.
+        if self.preview.shows(area) && self.preview.fade(m.preview_alpha) {
+            return;
+        }
         self.preview.draw(area, m.preview_alpha, |canvas| paint::panel(canvas, &panel));
         if new && self.ring.visible {
             self.ring.raise();
@@ -220,6 +224,15 @@ fn register_class() {
     }
 }
 
+fn blend(alpha: f64) -> BLENDFUNCTION {
+    BLENDFUNCTION {
+        BlendOp: AC_SRC_OVER as u8,
+        BlendFlags: 0,
+        SourceConstantAlpha: (alpha * 255.0).round() as u8,
+        AlphaFormat: AC_SRC_ALPHA as u8,
+    }
+}
+
 /// A transparent window and the memory it is drawn in.
 struct Layer {
     window: HWND,
@@ -227,6 +240,8 @@ struct Layer {
     bitmap: HBITMAP,
     pixels: *mut u32,
     size: (usize, usize),
+    /// Where the picture was drawn last.
+    area: Rect,
     visible: bool,
 }
 
@@ -251,7 +266,15 @@ impl Layer {
             );
             (window, CreateCompatibleDC(std::ptr::null_mut()))
         };
-        Self { window, dc, bitmap: std::ptr::null_mut(), pixels: std::ptr::null_mut(), size: (0, 0), visible: false }
+        Self {
+            window,
+            dc,
+            bitmap: std::ptr::null_mut(),
+            pixels: std::ptr::null_mut(),
+            size: (0, 0),
+            area: Rect::default(),
+            visible: false,
+        }
     }
 
     /// Makes the bitmap exactly this wide and high.
@@ -283,12 +306,8 @@ impl Layer {
         let pixels = unsafe { std::slice::from_raw_parts_mut(self.pixels, w * h) };
         paint(&mut Canvas { pixels, width: w, height: h });
 
-        let blend = BLENDFUNCTION {
-            BlendOp: AC_SRC_OVER as u8,
-            BlendFlags: 0,
-            SourceConstantAlpha: (alpha * 255.0).round() as u8,
-            AlphaFormat: AC_SRC_ALPHA as u8,
-        };
+        self.area = area;
+        let blend = blend(alpha);
         // SAFETY: the pointers outlive the call
         unsafe {
             GdiFlush();
@@ -307,6 +326,21 @@ impl Layer {
         if !self.visible {
             self.visible = true;
             self.raise();
+        }
+    }
+
+    fn shows(&self, area: Rect) -> bool {
+        self.visible && self.area == area
+    }
+
+    /// Changes only how much can be seen through it.
+    fn fade(&self, alpha: f64) -> bool {
+        let none = std::ptr::null_mut();
+        let (same, picture) = (std::ptr::null(), std::ptr::null());
+        // SAFETY: without a picture, Windows keeps the one it has
+        unsafe {
+            UpdateLayeredWindow(self.window, none, same, std::ptr::null(), none, picture, 0, &blend(alpha), ULW_ALPHA)
+                != 0
         }
     }
 

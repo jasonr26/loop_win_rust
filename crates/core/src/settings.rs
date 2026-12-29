@@ -34,6 +34,11 @@ impl Animation {
             Animation::Instant => (0.0, [0.0, 0.0, 1.0, 1.0]),
         }
     }
+
+    /// How long a window takes to glide into place, in milliseconds. Windows are larger, so a little longer.
+    pub fn glide(self) -> f64 {
+        self.preview().0 * 1.2
+    }
 }
 
 /// Where the color of the menu and the preview comes from.
@@ -70,6 +75,8 @@ pub struct Settings {
     pub glide: bool,
     /// Snaps a window that is dragged to a screen edge. Off at first, since Windows does this too.
     pub drag_to_snap: bool,
+    /// Leaves the snapping of Windows on while LoopWin does the same.
+    pub windows_snaps_too: bool,
     /// Gives a snapped window its old size back when it is dragged away.
     pub restore_on_drag: bool,
     pub step_size: f64,
@@ -152,6 +159,7 @@ impl Default for Settings {
             restart_cycles: false,
             glide: true,
             drag_to_snap: false,
+            windows_snaps_too: false,
             restore_on_drag: true,
             step_size: 20.0,
             window_gap: 0.0,
