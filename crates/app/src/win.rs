@@ -2,13 +2,13 @@
 
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use loopwin_core::geometry::{Rect, Screen};
 use loopwin_core::report::{Pointer, Windows, device_ids};
 use loopwin_core::session::{Placement, Window};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, POINT, RECT};
-use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmFlush, DwmGetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
@@ -18,6 +18,7 @@ use windows_sys::Win32::System::Threading::{
     WaitForSingleObject,
 };
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows_sys::Win32::UI::Input::*;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -36,6 +37,44 @@ pub fn cursor_position() -> (i32, i32) {
     // SAFETY: `p` outlives the call
     unsafe { GetCursorPos(&mut p) };
     (p.x, p.y)
+}
+
+/// Whether the button that drags windows is down.
+pub fn is_drag_button_held() -> bool {
+    // SAFETY: always safe to call
+    unsafe {
+        // This asks about the real buttons, which people can swap
+        let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        GetAsyncKeyState(button as i32) < 0
+    }
+}
+
+/// Whether Windows itself snaps windows that are dragged to a screen edge. `None` when all its snapping is off.
+pub fn windows_snaps_at_edges() -> Option<bool> {
+    let on = |what| {
+        let mut on = 0i32;
+        // SAFETY: the pointer outlives the call
+        unsafe { SystemParametersInfoW(what, 0, (&raw mut on).cast(), 0) != 0 && on != 0 }
+    };
+    on(SPI_GETWINARRANGING).then(|| on(SPI_GETDOCKMOVING))
+}
+
+/// Changes this in the settings of Windows. Its snapping with the Windows key stays.
+pub fn set_windows_snaps_at_edges(on: bool) {
+    let save = SPIF_UPDATEINIFILE | SPIF_SENDCHANGE;
+    // SAFETY: this takes the value itself in place of a pointer
+    unsafe { SystemParametersInfoW(SPI_SETDOCKMOVING, 0, on as usize as *mut _, save) };
+}
+
+/// Waits for the screen to refresh.
+pub fn wait_for_next_frame() {
+    let before = Instant::now();
+    // SAFETY: always safe to call
+    unsafe { DwmFlush() };
+    // Returns at once when there is nothing to wait for, for example over remote desktop
+    if before.elapsed() < Duration::from_millis(1) {
+        std::thread::sleep(Duration::from_millis(7));
+    }
 }
 
 /// Collects what a Win32 "enum" function passes to its callback.
@@ -95,7 +134,7 @@ pub fn screen_of(window: HWND) -> Option<Screen> {
     screen_info(unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) })
 }
 
-fn window_rect(window: HWND) -> RECT {
+pub fn window_rect(window: HWND) -> RECT {
     let mut r = RECT::default();
     // SAFETY: `r` outlives the call, and a stale handle leaves it empty
     unsafe { GetWindowRect(window, &mut r) };

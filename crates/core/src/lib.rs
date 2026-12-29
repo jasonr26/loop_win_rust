@@ -1,6 +1,7 @@
 //! Everything in LoopWin that doesn't need Windows, so it can be tested anywhere.
 
 pub mod action;
+pub mod drag;
 pub mod frame;
 pub mod geometry;
 pub mod hidpp;

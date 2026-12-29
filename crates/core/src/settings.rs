@@ -66,6 +66,12 @@ pub struct Settings {
     pub ignore_fullscreen: bool,
     pub shift_reverses_cycles: bool,
     pub restart_cycles: bool,
+    /// Moves windows smoothly instead of all at once, as fast as the preview.
+    pub glide: bool,
+    /// Snaps a window that is dragged to a screen edge. Off at first, since Windows does this too.
+    pub drag_to_snap: bool,
+    /// Gives a snapped window its old size back when it is dragged away.
+    pub restore_on_drag: bool,
     pub step_size: f64,
     pub window_gap: f64,
     pub screen_gap: f64,
@@ -144,6 +150,9 @@ impl Default for Settings {
             ignore_fullscreen: true,
             shift_reverses_cycles: true,
             restart_cycles: false,
+            glide: true,
+            drag_to_snap: false,
+            restore_on_drag: true,
             step_size: 20.0,
             window_gap: 0.0,
             screen_gap: 0.0,

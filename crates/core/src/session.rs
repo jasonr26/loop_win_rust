@@ -74,6 +74,22 @@ impl History {
         }
     }
 
+    /// The frame that a snapped window had before, now that it is dragged away. `None` when it should stay as it is.
+    pub fn before_snap(&mut self, id: WindowId, now: &Placement) -> Option<Rect> {
+        let r = self.0.get(&id)?;
+        // Only the size counts, since the drag has already begun
+        let same_size = |a: &Rect, b: &Rect| (a.w - b.w).abs() <= 2.0 && (a.h - b.h).abs() <= 2.0;
+        let (_, last) = r.actions.last()?;
+        if last.maximized != now.maximized || !same_size(&last.frame, &now.frame) {
+            self.0.remove(&id);
+            return None;
+        }
+        // Someone who changed the size step by step wants to keep it
+        let (action, _) = r.actions.iter().rev().find(|(a, _)| !a.direction.is_move())?;
+        let snapped = action.direction.snaps() && !now.maximized && !same_size(&r.initial.frame, &now.frame);
+        snapped.then_some(r.initial.frame)
+    }
+
     pub fn initial(&self, id: WindowId) -> Option<Placement> {
         self.0.get(&id).map(|r| r.initial)
     }
@@ -162,6 +178,11 @@ impl Session {
     pub fn bounds(&self, settings: &Settings) -> Rect {
         let gap = settings.screen_gap * self.screen.scale;
         self.screen.work_area.inset(gap, gap, gap, gap)
+    }
+
+    /// Chooses an action that came from neither the menu nor a key.
+    pub fn choose(&mut self, action: &Action, settings: &Settings, history: &History) {
+        self.enter(action, false, settings, history);
     }
 
     /// Follows the pointer. Returns whether the choice changed.

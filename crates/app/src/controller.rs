@@ -7,12 +7,12 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use loopwin_core::action::{Action, Direction, Direction::*};
+use loopwin_core::drag::{Drag, edge_action};
 use loopwin_core::geometry::Rect;
 use loopwin_core::input::{Event, TriggerKind};
-use loopwin_core::session::{MIDDLE_SLOT, Session, nearest, slot_at};
+use loopwin_core::session::{History, MIDDLE_SLOT, Session, nearest, slot_at};
 use loopwin_core::settings::{Settings, Target};
 use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::Graphics::Dwm::DwmFlush;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
 use windows_sys::Win32::System::Threading::CreateMutexW;
@@ -24,7 +24,8 @@ use crate::mover::{self, Job};
 use crate::overlay::Overlay;
 use crate::paint::Icon;
 use crate::shared::{
-    self, MENU_OPEN, PAUSED, WM_INPUT_EVENTS, WM_NOTICE, WM_OPEN_SETTINGS, WM_QUIT_APP, WM_REFRESH, WM_TRAY,
+    self, MENU_OPEN, PAUSED, WM_DRAG_END, WM_DRAG_START, WM_INPUT_EVENTS, WM_NOTICE, WM_OPEN_SETTINGS, WM_QUIT_APP,
+    WM_REFRESH, WM_TRAY,
 };
 use crate::tray::{Choice, Tray};
 use crate::win::{self, wide};
@@ -63,6 +64,7 @@ pub fn run() {
         tray: Tray::new(window),
         overlay: Overlay::new(),
         open: None,
+        drag: None,
         settings: shared::settings(),
         notice_about_update: false,
     };
@@ -115,7 +117,9 @@ fn create_window() -> HWND {
 unsafe extern "system" fn window_procedure(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let put = |message, lparam| INBOX.with_borrow_mut(|i| i.push_back((message, lparam)));
     match message {
-        WM_INPUT_EVENTS | WM_TRAY | WM_OPEN_SETTINGS | WM_NOTICE | WM_REFRESH => put(message, lparam),
+        WM_INPUT_EVENTS | WM_TRAY | WM_OPEN_SETTINGS | WM_NOTICE | WM_REFRESH | WM_DRAG_START | WM_DRAG_END => {
+            put(message, lparam)
+        }
         WM_QUIT_APP | WM_CLOSE => put(WM_QUIT_APP, 0),
         WM_WTSSESSION_CHANGE => put(WM_REFRESH, 0),
         WM_POWERBROADCAST if wparam as u32 == PBT_APMRESUMEAUTOMATIC => put(WM_REFRESH, 0),
@@ -146,10 +150,26 @@ struct Opened {
     scale: f64,
 }
 
+/// A window that a person drags by its title bar.
+struct Dragged {
+    window: HWND,
+    drag: Drag,
+    settings: Arc<Settings>,
+    /// The size it had before it was snapped, once it got that back, and the scale of the screen that is for.
+    old_size: Option<((f64, f64), f64)>,
+    /// The screen and the edge the pointer is at.
+    edge: Option<(isize, Direction)>,
+    /// What letting go does.
+    snap: Option<Session>,
+    /// When the button turned out to be up, though Windows didn't say that the drag is over.
+    released: Option<Instant>,
+}
+
 struct App {
     tray: Tray,
     overlay: Overlay,
     open: Option<Opened>,
+    drag: Option<Dragged>,
     /// As they were when the menu opened.
     settings: Arc<Settings>,
     /// Whether the last message from the tray icon was about an update.
@@ -172,9 +192,11 @@ impl App {
             }
             MENU_OPEN.store(self.open.is_some(), Ordering::Relaxed);
 
+            self.follow_drag();
+
             if self.overlay.is_animating() {
                 self.overlay.tick();
-                wait_for_next_frame();
+                win::wait_for_next_frame();
                 continue;
             }
             let wait = match &self.open {
@@ -186,6 +208,8 @@ impl App {
                     }
                     u32::MAX
                 }
+                // Nothing tells us about the pointer, so look often
+                None if self.drag.is_some() => 10,
                 None => u32::MAX,
             };
             // SAFETY: waits for messages only, so there are no handles to pass
@@ -210,6 +234,8 @@ impl App {
                 }
             }
             WM_REFRESH => hooks::refresh(),
+            WM_DRAG_START => self.drag_started(lparam as HWND),
+            WM_DRAG_END => self.drag_ended(lparam as HWND),
             WM_ADD_TRAY => self.tray.add(),
             WM_QUIT_APP => self.quit(),
             WM_TRAY => match lparam as u32 {
@@ -287,6 +313,8 @@ impl App {
     }
 
     fn open(&mut self, kind: TriggerKind) {
+        self.drag = None;
+        mover::settle();
         self.settings = shared::settings();
         let settings = self.settings.clone();
         let (x, y) = hooks::pointer_origin();
@@ -383,6 +411,119 @@ impl App {
         });
     }
 
+    fn drag_started(&mut self, window: HWND) {
+        let settings = shared::settings();
+        let wanted = settings.drag_to_snap || settings.restore_on_drag;
+        if !wanted || self.open.is_some() || PAUSED.load(Ordering::Relaxed) || !win::is_ordinary(window) {
+            return;
+        }
+        // Not asked for full-screen windows, which have no title bar to drag
+        if is_excluded(window, &settings) {
+            return;
+        }
+        self.drag = Some(Dragged {
+            window,
+            drag: Drag::new(win::placement(window), win::from_rect(win::window_rect(window))),
+            settings,
+            old_size: None,
+            edge: None,
+            snap: None,
+            released: None,
+        });
+    }
+
+    fn follow_drag(&mut self) {
+        let Some(d) = &mut self.drag else { return };
+        // SAFETY: safe with any value
+        if unsafe { IsWindow(d.window) } == 0 {
+            self.drop_drag();
+            return;
+        }
+        let held = win::is_drag_button_held();
+        if !d.drag.moves() {
+            if !d.drag.follow(win::from_rect(win::window_rect(d.window))) {
+                return;
+            }
+            if !held {
+                // It is moved with the keyboard, or already let go
+                self.drag = None;
+                return;
+            }
+            d.give_old_size_back();
+        }
+        if held {
+            d.released = None;
+        } else if d.released.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(1) {
+            self.drop_drag();
+            return;
+        }
+        // Between letting go and the end of the drag, the pointer may already be somewhere else
+        if !held || !d.settings.drag_to_snap {
+            return;
+        }
+        let had_preview = d.snap.is_some();
+        if !d.look_at_edge() {
+            return;
+        }
+        let Some(snap) = &d.snap else {
+            self.overlay.hide();
+            return;
+        };
+        if !had_preview {
+            accent::refresh(&d.settings);
+            self.overlay.begin(&d.settings, snap.screen.scale);
+        }
+        self.overlay.show(Look {
+            menu: false,
+            origin: win::cursor_position(),
+            scale: snap.screen.scale,
+            angle: None,
+            lit: false,
+            icon: Icon::None,
+            preview: snap.frame.filter(|_| d.settings.show_preview),
+        });
+    }
+
+    /// Forgets about the drag, and leaves the window where it is.
+    fn drop_drag(&mut self) {
+        if self.drag.take().is_some_and(|d| d.snap.is_some()) {
+            self.overlay.hide();
+        }
+    }
+
+    fn drag_ended(&mut self, window: HWND) {
+        let Some(mut d) = self.drag.take_if(|d| d.window == window) else { return };
+        if d.snap.is_some() {
+            self.overlay.hide();
+        }
+        // Esc ends a drag while the button is still down, and Windows puts the window back
+        if !d.drag.moves() || win::is_drag_button_held() {
+            return;
+        }
+        if d.snap.is_none() && d.settings.drag_to_snap {
+            // A quick flick can end before anyone looked
+            d.look_at_edge();
+        }
+        if let Some(Session { frame: Some(frame), action: Some(action), .. }) = &d.snap {
+            let snap = d.snap.as_ref().unwrap();
+            mover::submit(Job {
+                window: window as isize,
+                before: d.drag.before(d.old_size.is_some(), win::invisible_border(window)),
+                action: action.clone(),
+                frame: Some(*frame),
+                screen: snap.screen.clone(),
+                bounds: snap.bounds(&d.settings),
+                returns_to: None,
+                focus: false,
+            });
+        } else if let Some((size, scale)) = d.old_size
+            && win::screen_of(window).is_some_and(|s| s.scale == scale)
+        {
+            // Windows may have kept to its own idea of the size or the place while it was dragged
+            mover::resize_dragged(window, size, pointer());
+        }
+    }
+
     /// Focuses the next window right away, and goes on with that one.
     fn move_focus(&mut self) {
         let Some(o) = &mut self.open else { return };
@@ -397,14 +538,45 @@ impl App {
     }
 }
 
-/// Waits for the screen to refresh.
-fn wait_for_next_frame() {
-    let before = Instant::now();
-    // SAFETY: always safe to call
-    unsafe { DwmFlush() };
-    // Returns at once when there is nothing to wait for, for example over remote desktop
-    if before.elapsed() < Duration::from_millis(1) {
-        std::thread::sleep(Duration::from_millis(7));
+fn pointer() -> (f64, f64) {
+    let (x, y) = win::cursor_position();
+    (x as f64, y as f64)
+}
+
+impl Dragged {
+    fn give_old_size_back(&mut self) {
+        if !self.settings.restore_on_drag {
+            return;
+        }
+        let before = shared::history().before_snap(self.window as isize, &self.drag.start);
+        let (Some(before), Some(screen)) = (before, win::screen_of(self.window)) else { return };
+        // It may have had that size on a screen with another scale
+        let (x, y) = before.center();
+        let scale = win::screen_at(x as i32, y as i32).map_or(1.0, |s| screen.scale / s.scale);
+        let size = (before.w * scale, before.h * scale);
+        self.old_size = Some((size, screen.scale));
+        mover::resize_dragged(self.window, size, pointer());
+    }
+
+    /// Works out what letting go here does. Returns whether that changed.
+    fn look_at_edge(&mut self) -> bool {
+        let at = pointer();
+        let screen = win::screen_at(at.0 as i32, at.1 as i32);
+        let found = screen.and_then(|s| edge_action(at, &s).map(|a| (s, a)));
+        let edge = found.as_ref().map(|(s, a)| (s.id, *a));
+        if edge == self.edge {
+            return false;
+        }
+        self.edge = edge;
+        self.snap = found.map(|(screen, direction)| {
+            // The real history would take this for a window that was moved by hand
+            let mut history = History::default();
+            let window = win::describe(self.window);
+            let mut session = Session::new(Some(window), screen, win::screens(), &mut history);
+            session.choose(&direction.into(), &self.settings, &history);
+            session
+        });
+        true
     }
 }
 

@@ -32,7 +32,8 @@ mod windows {
 
     use windows_sys::Win32::Foundation::*;
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
-    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+    use windows_sys::Win32::UI::Accessibility::NotifyWinEvent;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -52,10 +53,25 @@ mod windows {
         sleep(Duration::from_millis(ms));
     }
 
+    fn is_wine() -> bool {
+        // SAFETY: the strings outlive the calls, and this library is always loaded
+        unsafe {
+            GetProcAddress(GetModuleHandleW(wide("ntdll").as_ptr()), c"wine_get_version".as_ptr().cast()).is_some()
+        }
+    }
+
+    fn announce(window: HWND, event: u32) {
+        // SAFETY: always safe to call
+        unsafe { NotifyWinEvent(event, window, OBJID_WINDOW, 0) };
+    }
+
     unsafe extern "system" fn procedure(w: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         match message {
             WM_XBUTTONDOWN => _ = BACK_CLICKS.fetch_add(1, Ordering::SeqCst),
             WM_LBUTTONDOWN => _ = LEFT_CLICKS.fetch_add(1, Ordering::SeqCst),
+            // Wine moves windows like Windows does, but doesn't tell other programs
+            WM_ENTERSIZEMOVE if is_wine() => announce(w, EVENT_SYSTEM_MOVESIZESTART),
+            WM_EXITSIZEMOVE if is_wine() => announce(w, EVENT_SYSTEM_MOVESIZEEND),
             WM_KEYDOWN if wparam == F13 as usize => _ = F13_PRESSES.fetch_add(1, Ordering::SeqCst),
             _ => {}
         }
@@ -215,11 +231,54 @@ mod windows {
         }
     }
 
-    fn start(program: &str) -> Child {
+    /// Every place a window is at while something happens.
+    fn watch(window: HWND, during: impl FnOnce()) -> Vec<Edges> {
+        let stop = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|s| {
+            let id = window as isize;
+            let stop = &stop;
+            let seen = s.spawn(move || {
+                let mut seen = vec![edges(id as HWND)];
+                while !stop.load(Ordering::SeqCst) {
+                    let now = edges(id as HWND);
+                    if seen.last() != Some(&now) {
+                        seen.push(now);
+                    }
+                    wait(2);
+                }
+                seen
+            });
+            during();
+            stop.store(true, Ordering::SeqCst);
+            seen.join().unwrap()
+        })
+    }
+
+    /// Takes a window by its title bar and drags it, without letting go.
+    fn drag(window: HWND, x: i32, y: i32) {
+        let [left, top, right, _] = edges(window);
+        move_to(left + (right - left) / 4, top + 12);
+        mouse(MOUSEEVENTF_LEFTDOWN, 0);
+        move_to(x, y);
+    }
+
+    /// Moves there again first, since Wine soon falls back to where the pointer of the X server is.
+    fn drop_at(x: i32, y: i32) {
+        move_to(x, y);
+        mouse(MOUSEEVENTF_LEFTUP, 0);
+    }
+
+    fn size([left, top, right, bottom]: Edges) -> (i32, i32) {
+        (right - left, bottom - top)
+    }
+
+    fn start(program: &str, glide: bool) -> Child {
         let folder = std::env::temp_dir().join("loopwin-e2e");
         std::fs::create_dir_all(folder.join("LoopWin")).unwrap();
-        let settings =
-            r#"{ "click_trigger": "F13", "hold_trigger": "Right Ctrl", "excluded_apps": [], "check_updates": false }"#;
+        let settings = format!(
+            r#"{{ "click_trigger": "F13", "hold_trigger": "Right Ctrl", "excluded_apps": [], "check_updates": false,
+                "glide": {glide}, "drag_to_snap": true }}"#
+        );
         std::fs::write(folder.join("LoopWin").join("settings.json"), settings).unwrap();
         let _ = std::fs::remove_file(folder.join("LoopWin").join("usage.json"));
         let child = Command::new(program).arg("--background").env("APPDATA", folder).spawn().expect("could not start");
@@ -233,7 +292,7 @@ mod windows {
         unsafe { SetProcessDPIAware() };
         let other = open_window("Other window");
         let window = open_window("Test window");
-        let mut program = start(&arguments[0]);
+        let mut program = start(&arguments[0], true);
 
         let mut work = RECT::default();
         // SAFETY: the pointer outlives the call
@@ -373,6 +432,98 @@ mod windows {
         );
         let running = matches!(program.try_wait(), Ok(None));
         c.check("the program is still running", running, String::new());
+
+        put_home(window);
+        move_to(600, 450);
+        tap(F13);
+        move_to(520, 450);
+        let seen = watch(window, || {
+            click();
+            wait(600);
+        });
+        c.is_at("a gliding window arrives", window, left_half);
+        // Wine sometimes reports an older place late, so their order isn't looked at
+        let between = seen.iter().all(|s| s[0] <= home[0] && s[2] <= home[2] && s[3] >= home[3]);
+        c.check("and passes the places in between", seen.len() > 5 && between, format!(": {seen:?}"));
+
+        // The drag starts in the left quarter of the title bar, so the old width still reaches the pointer
+        drag(window, 500, 300);
+        c.check(
+            "dragging it away gives it its old size back",
+            size(edges(window)) == size(home),
+            format!(": {:?}", edges(window)),
+        );
+        drop_at(500, 300);
+        wait(300);
+        let now = edges(window);
+        c.check("and it keeps that", size(now) == size(home), format!(": {now:?}"));
+        c.check(
+            "under the pointer",
+            now[0] < 500 && 500 < now[2] && now[1] < 300 && 300 < now[1] + 40,
+            format!(": {now:?}"),
+        );
+        c.check("away from the edges there is no preview", overlays() == 0, format!(": {} overlays", overlays()));
+
+        put_home(window);
+        drag(window, 0, my);
+        c.check("dragging to an edge shows a preview", overlays() == 1, format!(": {} overlays", overlays()));
+        drop_at(0, my);
+        c.is_at("letting go there snaps the window", window, left_half);
+        wait(200);
+        c.check("the preview goes away", overlays() == 0, format!(": {} overlays", overlays()));
+        drag(window, r - 1, 5);
+        drop_at(r - 1, 5);
+        c.is_at("dragging it on to a corner works too", window, [mx, t, r, my]);
+        key(VK_RCONTROL, true);
+        tap(b'Z' as u16);
+        key(VK_RCONTROL, false);
+        c.is_at("undo goes back to the edge it came from", window, left_half);
+        drag(window, mx, 0);
+        drop_at(mx, 0);
+        wait(600);
+        // SAFETY: the window exists
+        c.check("the top maximizes", unsafe { IsZoomed(window) } != 0, String::new());
+
+        put_home(window);
+        drag(window, 0, my);
+        move_to(400, 400);
+        wait(300);
+        c.check("moving away from the edge hides the preview", overlays() == 0, format!(": {} overlays", overlays()));
+        drop_at(400, 400);
+        wait(300);
+        c.check("and doesn't snap", size(edges(window)) == size(home), format!(": {:?}", edges(window)));
+
+        put_home(window);
+        drag(window, 0, my);
+        tap(VK_ESCAPE);
+        wait(150);
+        drop_at(0, my);
+        c.is_at("Esc while dragging changes nothing", window, home);
+
+        put_home(window);
+        move_to(home[2] - 1, 400);
+        mouse(MOUSEEVENTF_LEFTDOWN, 0);
+        move_to(r - 1, 400);
+        wait(150);
+        c.check("resizing to an edge shows no preview", overlays() == 0, format!(": {} overlays", overlays()));
+        drop_at(r - 1, 400);
+        wait(300);
+        let now = edges(window);
+        c.check("and only resizes", now[0] == home[0] && now[2] > home[2], format!(": {now:?}"));
+
+        let _ = program.kill();
+        let _ = program.wait();
+        program = start(&arguments[0], false);
+        put_home(window);
+        move_to(600, 450);
+        tap(F13);
+        move_to(520, 450);
+        let seen = watch(window, || {
+            click();
+            wait(400);
+        });
+        c.is_at("with gliding off the window arrives too", window, left_half);
+        c.check("in one jump", seen.len() <= 3, format!(": {seen:?}"));
         let _ = program.kill();
 
         if c.failed > 0 {

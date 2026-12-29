@@ -174,13 +174,13 @@ fn shrunk(r: &Rect, by: f64) -> Rect {
     r.inset(dx, dy, dx, dy)
 }
 
-fn between(a: &Rect, b: &Rect, t: f64) -> Rect {
+pub fn between(a: &Rect, b: &Rect, t: f64) -> Rect {
     let mix = |a: f64, b: f64| a + (b - a) * t;
     Rect::new(mix(a.x, b.x), mix(a.y, b.y), mix(a.w, b.w), mix(a.h, b.h))
 }
 
 /// A CSS-style cubic Bézier easing curve.
-fn ease(x: f64, [x1, y1, x2, y2]: [f64; 4]) -> f64 {
+pub fn ease(x: f64, [x1, y1, x2, y2]: [f64; 4]) -> f64 {
     let curve = |a: f64, b: f64, t: f64| {
         let u = 1.0 - t;
         3.0 * u * u * t * a + 3.0 * u * t * t * b + t * t * t

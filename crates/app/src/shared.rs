@@ -20,6 +20,9 @@ pub const WM_NOTICE: u32 = WM_APP + 4;
 pub const WM_REFRESH: u32 = WM_APP + 5;
 /// Sent by the setup, so it can replace the program. Its number is also in `packaging/setup.nsi`.
 pub const WM_QUIT_APP: u32 = WM_APP + 6;
+/// A person started or stopped dragging a window by its title bar or edges. `lparam` is the window.
+pub const WM_DRAG_START: u32 = WM_APP + 7;
+pub const WM_DRAG_END: u32 = WM_APP + 8;
 
 static SETTINGS: LazyLock<RwLock<Arc<Settings>>> =
     LazyLock::new(|| RwLock::new(Arc::new(Settings::load(&settings_path()))));
@@ -103,10 +106,15 @@ pub fn set_main_window(window: isize) {
 
 /// Wakes the main thread.
 pub fn post(message: u32) {
+    post_about(message, 0);
+}
+
+/// Wakes the main thread with something to say about a window.
+pub fn post_about(message: u32, about: isize) {
     let window = MAIN_WINDOW.load(Ordering::Acquire);
     if window != 0 {
         // SAFETY: a stale handle only makes this fail
-        unsafe { PostMessageW(window as _, message, 0, 0) };
+        unsafe { PostMessageW(window as _, message, 0, about) };
     }
 }
 

@@ -1,15 +1,19 @@
 //! Moves windows on a thread of its own, so an app that is slow to respond can't freeze the menu.
 
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 use loopwin_core::action::{Action, Direction::*};
+use loopwin_core::drag;
 use loopwin_core::geometry::{Rect, Screen};
 use loopwin_core::session::{Placement, WindowId};
-use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, GetLastError, HWND, RECT, SetLastError};
+use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, GetLastError, HWND, LPARAM, POINT, RECT, SetLastError};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+use crate::motion::{between, ease};
 use crate::shared::{self, lock};
 use crate::win;
 
@@ -26,15 +30,36 @@ pub struct Job {
     pub focus: bool,
 }
 
-static JOBS: LazyLock<Mutex<Sender<Job>>> = LazyLock::new(|| {
-    let (sender, receiver) = channel::<Job>();
+enum Task {
+    Place(Box<Job>),
+    /// Gives a dragged window this size, under the pointer.
+    Resize {
+        window: WindowId,
+        size: (f64, f64),
+        pointer: (f64, f64),
+    },
+}
+
+/// A window that takes longer than this for one step can't glide.
+const SLOW: Duration = Duration::from_millis(80);
+
+/// How many tasks aren't done yet.
+static UNFINISHED: AtomicUsize = AtomicUsize::new(0);
+/// Asks a gliding window to go to its place at once.
+static HURRY: AtomicBool = AtomicBool::new(false);
+
+static TASKS: LazyLock<Mutex<Sender<Task>>> = LazyLock::new(|| {
+    let (sender, receiver) = channel::<Task>();
     std::thread::Builder::new()
         .name("mover".into())
         .spawn(move || {
-            for job in receiver {
-                if run(&job) {
-                    shared::count(job.action.direction);
+            for task in receiver {
+                match task {
+                    Task::Place(job) if run(&job) => shared::count(job.action.direction),
+                    Task::Place(_) => {}
+                    Task::Resize { window, size, pointer } => resize(window as HWND, size, pointer),
                 }
+                UNFINISHED.fetch_sub(1, Ordering::AcqRel);
             }
         })
         .expect("could not start a thread");
@@ -42,7 +67,27 @@ static JOBS: LazyLock<Mutex<Sender<Job>>> = LazyLock::new(|| {
 });
 
 pub fn submit(job: Job) {
-    let _ = lock(&JOBS).send(job);
+    send(Task::Place(Box::new(job)));
+}
+
+/// Gives a window that is being dragged another size, and keeps it under the pointer.
+pub fn resize_dragged(window: HWND, size: (f64, f64), pointer: (f64, f64)) {
+    send(Task::Resize { window: window as WindowId, size, pointer });
+}
+
+fn send(task: Task) {
+    UNFINISHED.fetch_add(1, Ordering::AcqRel);
+    let _ = lock(&TASKS).send(task);
+}
+
+/// Lets windows that are still on their way arrive, so nothing is measured halfway. Doesn't wait long for slow apps.
+pub fn settle() {
+    let started = Instant::now();
+    HURRY.store(true, Ordering::Release);
+    while UNFINISHED.load(Ordering::Acquire) > 0 && started.elapsed() < Duration::from_millis(150) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    HURRY.store(false, Ordering::Release);
 }
 
 /// Brings a window to the front.
@@ -87,6 +132,10 @@ fn run(job: &Job) -> bool {
         }
         SetLastError(0);
     }
+    if job.focus {
+        // First, so that it glides in front of the others
+        focus(window);
+    }
 
     // With no gaps, a real maximize is better, since Windows then hides the borders and rounded corners
     let maximize = match job.returns_to {
@@ -98,7 +147,11 @@ fn run(job: &Job) -> bool {
         let restored = job.returns_to.map_or(job.before.frame, |p| p.frame);
         show_maximized(window, restored, &job.screen)
     } else {
-        job.frame.is_some_and(|frame| place(window, frame, &job.bounds))
+        match job.frame.map(|frame| glide(window, frame, job)) {
+            Some(Some(frame)) => place(window, frame, &job.bounds),
+            Some(None) => return false,
+            None => false,
+        }
     };
     // SAFETY: always safe to call
     if !moved && unsafe { GetLastError() } == ERROR_ACCESS_DENIED {
@@ -106,10 +159,95 @@ fn run(job: &Job) -> bool {
         return false;
     }
     shared::history().add(job.window, job.before, &job.action, win::placement(window));
-    if job.focus {
-        focus(window);
-    }
     moved
+}
+
+/// Moves a window most of the way in small steps, and returns where it should end up.
+///
+/// Returns `None` if a person took hold of the window meanwhile. Whatever goes wrong otherwise is left to [`place`].
+fn glide(window: HWND, to: Rect, job: &Job) -> Option<Rect> {
+    let settings = shared::settings();
+    let (duration, curve) = settings.animation.preview();
+    // Windows has its own animation for maximized windows. On a screen with another scale, apps resize themselves.
+    let same_scale = win::screen_of(window).is_some_and(|s| s.scale == job.screen.scale);
+    // SAFETY: a stale handle gives zero
+    let special = unsafe { IsZoomed(window) != 0 || IsIconic(window) != 0 };
+    if !settings.glide || duration == 0.0 || !same_scale || special {
+        return Some(to);
+    }
+    // Measured once, since the visible part is reported a little late while a window moves
+    let border = win::invisible_border(window);
+    let from = win::from_rect(win::visible_rect(window));
+    let to = at_least_smallest_size(window, to, &job.bounds, border);
+    if from.is_close_to(&to, 1.0) {
+        return Some(to);
+    }
+
+    let started = Instant::now();
+    let mut was_free = false;
+    loop {
+        win::wait_for_next_frame();
+        let t = started.elapsed().as_secs_f64() * 1000.0 / duration;
+        if t >= 1.0 || HURRY.load(Ordering::Acquire) || UNFINISHED.load(Ordering::Acquire) > 1 {
+            break;
+        }
+        // The drag that led here may not be quite over yet
+        match is_held(window) {
+            true if was_free => return None,
+            held => was_free |= !held,
+        }
+        let step = Instant::now();
+        if !set_outer(window, between(&from, &to, ease(t, curve)), border) || step.elapsed() > SLOW {
+            break;
+        }
+    }
+    set_outer(window, to, border);
+    win::wait_for_next_frame();
+    Some(to)
+}
+
+/// Whether a person is dragging the window right now.
+fn is_held(window: HWND) -> bool {
+    let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    // SAFETY: `info` outlives the call, and a stale handle only makes it fail
+    unsafe {
+        let thread = GetWindowThreadProcessId(window, std::ptr::null_mut());
+        GetGUIThreadInfo(thread, &mut info) != 0 && info.flags & GUI_INMOVESIZE != 0 && info.hwndMoveSize == window
+    }
+}
+
+/// Asks the app how small the window can get, so it doesn't stick out of the screen on the way.
+fn at_least_smallest_size(window: HWND, to: Rect, bounds: &Rect, [left, top, right, bottom]: [i32; 4]) -> Rect {
+    if to.intersection(bounds) != to {
+        return to;
+    }
+    let mut info = MINMAXINFO::default();
+    let mut answer = 0;
+    // SAFETY: Windows copies `info` to the app and back, and both pointers outlive the call
+    let answered = unsafe {
+        info.ptMinTrackSize = POINT { x: GetSystemMetrics(SM_CXMINTRACK), y: GetSystemMetrics(SM_CYMINTRACK) };
+        info.ptMaxTrackSize = POINT { x: GetSystemMetrics(SM_CXMAXTRACK), y: GetSystemMetrics(SM_CYMAXTRACK) };
+        info.ptMaxSize = info.ptMaxTrackSize;
+        SendMessageTimeoutW(window, WM_GETMINMAXINFO, 0, (&raw mut info) as LPARAM, SMTO_ABORTIFHUNG, 50, &mut answer)
+    };
+    if answered == 0 {
+        return to;
+    }
+    let smallest = info.ptMinTrackSize;
+    let (w, h) = (f64::from(smallest.x - left - right), f64::from(smallest.y - top - bottom));
+    Rect { w: to.w.max(w), h: to.h.max(h), ..to }.push_inside(bounds)
+}
+
+fn resize(window: HWND, size: (f64, f64), pointer: (f64, f64)) {
+    // SAFETY: safe with any value
+    if unsafe { IsHungAppWindow(window) } != 0 {
+        return;
+    }
+    let now = win::from_rect(win::visible_rect(window));
+    let wanted = drag::with_size(now, size, pointer);
+    if !wanted.is_close_to(&now, 1.0) {
+        set_outer(window, wanted, win::invisible_border(window));
+    }
 }
 
 fn can_maximize(window: HWND) -> bool {
@@ -126,7 +264,7 @@ fn place(window: HWND, frame: Rect, bounds: &Rect) -> bool {
         }
         // Moving to a screen with another scale makes the app resize itself, so check and correct once
         for _ in 0..2 {
-            if !set_outer(window, frame) {
+            if !set_outer(window, frame, win::invisible_border(window)) {
                 return false;
             }
             if win::placement(window).frame.is_close_to(&frame, 1.0) {
@@ -138,13 +276,12 @@ fn place(window: HWND, frame: Rect, bounds: &Rect) -> bool {
     let actual = win::placement(window).frame;
     let inside = actual.push_inside(bounds);
     if frame.intersection(bounds) == frame && inside != actual {
-        set_outer(window, inside);
+        set_outer(window, inside, win::invisible_border(window));
     }
     true
 }
 
-fn set_outer(window: HWND, frame: Rect) -> bool {
-    let [left, top, right, bottom] = win::invisible_border(window);
+fn set_outer(window: HWND, frame: Rect, [left, top, right, bottom]: [i32; 4]) -> bool {
     let (x, y) = (frame.x.round() as i32, frame.y.round() as i32);
     let (w, h) = (frame.right().round() as i32 - x, frame.bottom().round() as i32 - y);
     let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER;

@@ -198,6 +198,11 @@ impl Direction {
         self.fractions().is_some() || matches!(self, Custom | Center | RaisedCenter)
     }
 
+    /// Whether it gives the window a size that fits the screen instead of its own.
+    pub fn snaps(self) -> bool {
+        self.fractions().is_some() || matches!(self, Custom | MaximizeHeight | MaximizeWidth | FillAvailableSpace)
+    }
+
     pub fn opposite(self) -> Option<Direction> {
         Some(match self {
             Larger => Smaller,
