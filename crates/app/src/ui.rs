@@ -12,16 +12,20 @@ use loopwin_core::report::{self, Report};
 use loopwin_core::settings::{
     AccentSource, Animation, Keybind, SLOTS, Settings, Target, default_keybinds, default_menu_actions,
 };
+use loopwin_core::update::{Form, Version};
 use winit::platform::windows::EventLoopBuilderExtWindows;
 
 use crate::demo::Demo;
 use crate::fluent::{self, Kind, ROUND, boxed, focus_ring};
 use crate::paint::Paint;
 use crate::shared::{self, lock};
+use crate::updates::{self, State};
 use crate::{accent, hid, hooks, icons, startup, win};
 
 static OPEN: Mutex<Option<egui::Context>> = Mutex::new(None);
 static RECORDED: Mutex<Option<Option<Chord>>> = Mutex::new(None);
+/// The page to show next.
+static GO_TO: Mutex<Option<Page>> = Mutex::new(None);
 
 /// The window lives on its own thread, which is kept because windows can only be made on one thread per program.
 static THREAD: LazyLock<Mutex<Sender<()>>> = LazyLock::new(|| {
@@ -48,6 +52,11 @@ pub fn open() {
         return;
     }
     let _ = lock(&THREAD).send(());
+}
+
+pub fn open_about() {
+    *lock(&GO_TO) = Some(Page::About);
+    open();
 }
 
 /// Takes the keys or button that were pressed after [`hooks::start_recording`].
@@ -662,11 +671,7 @@ impl App {
                 });
             });
             line(ui);
-            row(ui, "LoopWin doesn't look for updates by itself", |ui| {
-                if button(ui, "See new versions").clicked() {
-                    win::open_link(report::RELEASES);
-                }
-            });
+            self.updates(ui);
             line(ui);
             let name = if self.report.is_some() { "Close" } else { "Report a problem" };
             if row(ui, "Is something not working?", |ui| button(ui, name).clicked()) {
@@ -719,7 +724,11 @@ impl App {
         });
         section(ui, "Privacy", "");
         card(ui, |ui| {
-            ui.label("LoopWin never connects to the internet, and doesn't store or log what you type.");
+            ui.label(
+                "LoopWin connects to the internet only to look for updates on GitHub, and to get one when you ask for \
+                 it. It sends nothing about you or what you do. As with any website, GitHub sees your internet address.",
+            );
+            ui.label("LoopWin doesn't store or log what you type.");
             ui.label(
                 "For the frosted glass it takes a tiny blurred picture of the screen each time the menu opens. \
                  That picture is never saved.",
@@ -731,9 +740,70 @@ impl App {
         });
     }
 
+    fn updates(&mut self, ui: &mut Ui) {
+        let state = updates::state();
+        let text = match &state {
+            State::Unknown => "Is there a newer version?".into(),
+            State::Looking => "Looking for a newer version".into(),
+            State::Newest => "You have the newest version".into(),
+            State::Found(r) => format!("LoopWin {} is out", r.version),
+            State::Downloading(r, _) => format!("Downloading LoopWin {}", r.version),
+            State::Installing(r) => format!("Installing LoopWin {}. It restarts by itself.", r.version),
+            State::Failed(_, Some(r)) => format!("LoopWin {} isn't installed yet", r.version),
+            State::Failed(_, None) => "It isn't known if there is a newer version".into(),
+        };
+        row(ui, &text, |ui| match &state {
+            State::Unknown | State::Newest | State::Failed(_, None) => {
+                if button(ui, "Check now").clicked() {
+                    updates::look_now();
+                }
+            }
+            State::Found(_) | State::Failed(_, Some(_)) => {
+                let name = if matches!(state, State::Found(_)) { "Update" } else { "Try again" };
+                if button(ui, name).clicked() {
+                    updates::install();
+                }
+            }
+            State::Downloading(_, share) => {
+                let (area, _) = ui.allocate_exact_size(vec2(120.0, 6.0), egui::Sense::hover());
+                ui.painter().rect_filled(area, 3, ui.visuals().text_color().gamma_multiply(0.10));
+                let part = area.with_max_x(area.left() + area.width() * share);
+                ui.painter().rect_filled(part, 3, ui.visuals().selection.bg_fill);
+            }
+            State::Looking | State::Installing(_) => {
+                ui.spinner();
+            }
+        });
+        if let State::Failed(problem, _) = &state {
+            ui.label(problem);
+        }
+        if let State::Found(r) | State::Downloading(r, _) | State::Installing(r) | State::Failed(_, Some(r)) = &state {
+            if !r.notes.is_empty() {
+                ui.label(RichText::new(format!("New in {}", r.version)).strong());
+                ui.label(&r.notes);
+            }
+            link(ui, "See it on GitHub", &r.page());
+        }
+        line(ui);
+        toggle(ui, "Look for updates automatically", &mut self.settings.check_updates);
+        ui.label(
+            RichText::new(
+                "LoopWin asks GitHub when it starts and then once a day. It never installs anything without your click.",
+            )
+            .weak(),
+        );
+    }
+
     fn set_reporting(&mut self, open: bool) {
         self.report = open.then(|| Report {
-            version: env!("CARGO_PKG_VERSION").into(),
+            version: format!(
+                "{} ({})",
+                Version::current(),
+                match updates::form() {
+                    Form::Setup => "installed",
+                    Form::Portable => "portable",
+                }
+            ),
             windows: win::version(),
             screens: win::screens(),
             click_trigger: self.settings.click_trigger.clone(),
@@ -789,6 +859,10 @@ impl App {
                 }
             }
         }
+        self.go_to(page);
+    }
+
+    fn go_to(&mut self, page: Page) {
         if page != self.page {
             self.page = page;
             self.problem = None;
@@ -804,6 +878,9 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         let before = self.settings.clone();
         self.take_recorded();
+        if let Some(page) = lock(&GO_TO).take() {
+            self.go_to(page);
+        }
 
         // Everything that is chosen takes on the color of the menu
         let start = accent::paint(&self.settings).start;

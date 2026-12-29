@@ -2,6 +2,7 @@
 
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
+use std::time::Duration;
 
 use loopwin_core::geometry::{Rect, Screen};
 use loopwin_core::report::{Pointer, Windows, device_ids};
@@ -13,7 +14,8 @@ use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
 };
 use windows_sys::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW,
+    WaitForSingleObject,
 };
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Input::*;
@@ -262,7 +264,7 @@ fn read_number(root: HKEY, key: &str, name: &str) -> Option<u32> {
 }
 
 fn read_text(root: HKEY, key: &str, name: &str) -> Option<String> {
-    let mut buffer = [0u16; 256];
+    let mut buffer = [0u16; 1024];
     let mut size = size_of_val(&buffer) as u32;
     // SAFETY: the pointers outlive the call, and `size` is the size of `buffer`
     let status = unsafe {
@@ -288,6 +290,23 @@ pub fn system_accent() -> Option<[u8; 3]> {
 pub fn uses_dark_theme() -> bool {
     let key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     read_number(HKEY_CURRENT_USER, key, "AppsUseLightTheme") == Some(0)
+}
+
+/// Where the setup put LoopWin, if it was used.
+pub fn install_folder() -> Option<String> {
+    read_text(HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Uninstall\LoopWin", "InstallLocation")
+}
+
+/// Waits until a program ends, but not forever.
+pub fn wait_for_process(id: u32, most: Duration) {
+    // SAFETY: the handle is closed at the end
+    unsafe {
+        let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, id);
+        if !process.is_null() {
+            WaitForSingleObject(process, most.as_millis() as u32);
+            CloseHandle(process);
+        }
+    }
 }
 
 pub fn version() -> Windows {

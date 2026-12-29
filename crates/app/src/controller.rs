@@ -16,16 +16,19 @@ use windows_sys::Win32::Graphics::Dwm::DwmFlush;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
 use windows_sys::Win32::System::Threading::CreateMutexW;
+use windows_sys::Win32::UI::Shell::NIN_BALLOONUSERCLICK;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::motion::Look;
 use crate::mover::{self, Job};
 use crate::overlay::Overlay;
 use crate::paint::Icon;
-use crate::shared::{self, PAUSED, WM_INPUT_EVENTS, WM_NOTICE, WM_OPEN_SETTINGS, WM_QUIT_APP, WM_REFRESH, WM_TRAY};
+use crate::shared::{
+    self, MENU_OPEN, PAUSED, WM_INPUT_EVENTS, WM_NOTICE, WM_OPEN_SETTINGS, WM_QUIT_APP, WM_REFRESH, WM_TRAY,
+};
 use crate::tray::{Choice, Tray};
 use crate::win::{self, wide};
-use crate::{accent, hid, hooks, startup, ui};
+use crate::{accent, hid, hooks, startup, ui, updates};
 
 const CLASS: &str = "LoopWinMain";
 /// Posted to ourselves when Explorer restarted.
@@ -39,6 +42,7 @@ thread_local! {
 }
 
 pub fn run() {
+    updates::wait_for_old_version();
     // SAFETY: plain Win32 calls with strings that outlive them
     unsafe {
         // Kept until the program ends
@@ -55,13 +59,20 @@ pub fn run() {
 
     let window = create_window();
     shared::set_main_window(window as isize);
-    let mut app = App { tray: Tray::new(window), overlay: Overlay::new(), open: None, settings: shared::settings() };
+    let mut app = App {
+        tray: Tray::new(window),
+        overlay: Overlay::new(),
+        open: None,
+        settings: shared::settings(),
+        notice_about_update: false,
+    };
     hooks::set_choose_distance(CHOOSE_DISTANCE);
     accent::refresh(&app.settings);
     hid::start();
     hooks::start();
     hooks::configure();
     startup::update_path();
+    updates::start();
     if !std::env::args().any(|a| a == "--background") {
         ui::open();
     }
@@ -141,6 +152,8 @@ struct App {
     open: Option<Opened>,
     /// As they were when the menu opened.
     settings: Arc<Settings>,
+    /// Whether the last message from the tray icon was about an update.
+    notice_about_update: bool,
 }
 
 impl App {
@@ -157,6 +170,7 @@ impl App {
             while let Some((message, lparam)) = INBOX.with_borrow_mut(VecDeque::pop_front) {
                 self.on_message(message, lparam);
             }
+            MENU_OPEN.store(self.open.is_some(), Ordering::Relaxed);
 
             if self.overlay.is_animating() {
                 self.overlay.tick();
@@ -190,8 +204,9 @@ impl App {
             }
             WM_OPEN_SETTINGS => ui::open(),
             WM_NOTICE => {
-                for text in shared::take_notices() {
-                    self.tray.notify(&text);
+                for notice in shared::take_notices() {
+                    self.tray.notify(&notice.text);
+                    self.notice_about_update = notice.about_update;
                 }
             }
             WM_REFRESH => hooks::refresh(),
@@ -199,6 +214,7 @@ impl App {
             WM_QUIT_APP => self.quit(),
             WM_TRAY => match lparam as u32 {
                 WM_LBUTTONUP => ui::open(),
+                NIN_BALLOONUSERCLICK if self.notice_about_update => ui::open_about(),
                 WM_RBUTTONUP => {
                     if let Some(choice) = self.tray.menu() {
                         self.on_choice(choice);
@@ -212,6 +228,7 @@ impl App {
 
     fn on_choice(&mut self, choice: Choice) {
         match choice {
+            Choice::Update => ui::open_about(),
             Choice::Settings => ui::open(),
             Choice::Pause => {
                 let paused = !PAUSED.load(Ordering::Relaxed);

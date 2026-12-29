@@ -25,10 +25,18 @@ static SETTINGS: LazyLock<RwLock<Arc<Settings>>> =
     LazyLock::new(|| RwLock::new(Arc::new(Settings::load(&settings_path()))));
 static HISTORY: LazyLock<Mutex<History>> = LazyLock::new(Mutex::default);
 static USAGE: LazyLock<Mutex<Usage>> = LazyLock::new(|| Mutex::new(Usage::load(&usage_path())));
-static NOTICES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+static NOTICES: Mutex<Vec<Notice>> = Mutex::new(Vec::new());
 static MAIN_WINDOW: AtomicIsize = AtomicIsize::new(0);
 static UNSAVED: AtomicBool = AtomicBool::new(false);
 pub static PAUSED: AtomicBool = AtomicBool::new(false);
+pub static MENU_OPEN: AtomicBool = AtomicBool::new(false);
+
+/// A short message from the tray icon.
+pub struct Notice {
+    pub text: String,
+    /// Whether a click on it opens the About page, where updates are.
+    pub about_update: bool,
+}
 
 /// Locks even if another thread panicked while holding the lock, since a stuck keyboard hook would be worse.
 pub fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -102,12 +110,16 @@ pub fn post(message: u32) {
     }
 }
 
-/// Shows a short message from the tray icon.
 pub fn notify(text: impl Into<String>) {
-    lock(&NOTICES).push(text.into());
+    lock(&NOTICES).push(Notice { text: text.into(), about_update: false });
     post(WM_NOTICE);
 }
 
-pub fn take_notices() -> Vec<String> {
+pub fn notify_about_update(text: impl Into<String>) {
+    lock(&NOTICES).push(Notice { text: text.into(), about_update: true });
+    post(WM_NOTICE);
+}
+
+pub fn take_notices() -> Vec<Notice> {
     std::mem::take(&mut lock(&NOTICES))
 }

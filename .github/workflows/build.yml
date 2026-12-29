@@ -36,6 +36,16 @@ jobs:
         with:
           name: loopwin
           path: target/release/loopwin.exe
+      # The same program, but it gets its updates from the test
+      - run: cargo build --release -p loopwin
+        env:
+          LOOPWIN_TEST_UPDATES: http://127.0.0.1:47123/latest
+      - uses: actions/upload-artifact@v4
+        with:
+          name: update-test
+          path: |
+            target/release/loopwin.exe
+            target/release/loopwin-e2e.exe
 
   package:
     needs: build
@@ -49,6 +59,22 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y nsis
       - run: packaging/package.sh build/loopwin.exe
       - run: python3 packaging/winget.py dist/*-setup.exe dist/winget
+      - uses: actions/download-artifact@v4
+        with:
+          name: update-test
+          path: build/test
+      - name: Make the setups for the update test
+        run: |
+          echo "This is not a program" > build/broken.exe
+          packaging/package.sh build/test/loopwin.exe x86_64-pc-windows-msvc build/old
+          packaging/package.sh build/broken.exe x86_64-pc-windows-msvc build/broken
+          mkdir build/setups
+          cp build/old/*-setup.exe build/setups/old-setup.exe
+          cp build/broken/*-setup.exe build/setups/broken-setup.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: update-test-setups
+          path: build/setups
       - uses: actions/upload-artifact@v4
         with:
           name: LoopWin-setup
@@ -62,10 +88,21 @@ jobs:
           name: winget
           path: dist/winget
 
+  update:
+    needs: package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Let older versions update themselves to this one
+        run: >
+          update-test\loopwin-e2e.exe update update-test\loopwin.exe (Get-Item LoopWin-portable\*.zip)
+          update-test-setups\old-setup.exe (Get-Item LoopWin-setup\*.exe) update-test-setups\broken-setup.exe
+        timeout-minutes: 10
+
   # Prepares the release. Someone still has to publish it.
   draft:
     if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch
-    needs: package
+    needs: update
     runs-on: ubuntu-latest
     concurrency: draft
     permissions:

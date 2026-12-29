@@ -8,18 +8,19 @@ use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::shared::{PAUSED, WM_TRAY};
-use crate::startup;
 use crate::win::{cursor_position, wide};
+use crate::{startup, updates};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Choice {
+    Update,
     Settings,
     Pause,
     StartWithWindows,
     Quit,
 }
 
-const CHOICES: [Choice; 4] = [Choice::Settings, Choice::Pause, Choice::StartWithWindows, Choice::Quit];
+const CHOICES: [Choice; 5] = [Choice::Update, Choice::Settings, Choice::Pause, Choice::StartWithWindows, Choice::Quit];
 
 pub struct Tray {
     window: HWND,
@@ -96,12 +97,16 @@ impl Tray {
             let add = |id: usize, flags, text: &str| {
                 AppendMenuW(menu, MF_STRING | flags, id, wide(text).as_ptr());
             };
-            add(1, 0, "Settings");
-            add(2, checked(PAUSED.load(Ordering::Relaxed)), "Pause");
-            add(3, checked(startup::is_enabled()), "Start with Windows");
+            if let Some(version) = updates::newer() {
+                add(1, 0, &format!("Update to {version}"));
+                AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
+            }
+            add(2, 0, "Settings");
+            add(3, checked(PAUSED.load(Ordering::Relaxed)), "Pause");
+            add(4, checked(startup::is_enabled()), "Start with Windows");
             AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-            add(4, 0, "Quit");
-            SetMenuDefaultItem(menu, 1, 0);
+            add(5, 0, "Quit");
+            SetMenuDefaultItem(menu, 2, 0);
             // Without this the menu stays open when clicking elsewhere
             SetForegroundWindow(self.window);
             let picked = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_RIGHTBUTTON, x, y, 0, self.window, std::ptr::null());

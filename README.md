@@ -29,14 +29,15 @@ Get LoopWin from the [latest release](https://github.com/jasonr26/loop_win_rust/
 10 or 11, and comes in two forms:
 
 - **Setup** (`LoopWin-<version>-setup.exe`) installs it for your account, without administrator rights, and adds it to the
-  Start menu. Run a newer setup to update. Remove it in the Windows settings, like any other app.
+  Start menu. Remove it in the Windows settings, like any other app.
 - **Portable** (`LoopWin-<version>-portable.zip`) runs without installing. Extract it and start `loopwin.exe`. To remove
   it, turn off **Start with Windows**, quit LoopWin, then delete its folder and `%APPDATA%\LoopWin`.
 
 Both keep your settings in the same place, so you can switch between them. Windows may warn about an unknown publisher,
 because LoopWin isn't signed.
 
-LoopWin doesn't look for updates by itself. **See new versions** on its **About** page opens the list of releases.
+LoopWin tells you when there is a new version. Choose **Update** on the **About** page to install it with one click. Your
+settings stay, and nothing is installed without that click.
 
 ## Get started
 
@@ -75,7 +76,10 @@ Your trigger button stops doing its usual job. All other buttons work as before.
 
 ## Privacy
 
-- LoopWin never connects to the internet, and doesn't store or log what you type.
+- LoopWin connects to the internet only to look for updates on GitHub, when it starts and then once a day, and to get one
+  when you ask for it. You can turn off the automatic look under **About**. LoopWin sends nothing about you or what you do.
+  As with any website, GitHub sees your internet address.
+- It doesn't store or log what you type.
 - It counts how often you use each action, which you can see under **About**. The count stays on your PC.
 - For the frosted glass, it takes a small, blurred picture of the screen when the menu opens. The picture is never saved,
   and is gone when the menu closes. You can turn the glass off under **Colors**.
@@ -116,7 +120,7 @@ Python.
 | --- | --- |
 | `crates/core` | Layouts, sizes, triggers, settings and the Logitech protocol. Test it on any system with `cargo test`. |
 | `crates/app` | The Windows app: mouse and keyboard, moving windows, drawing, and the settings window. |
-| `crates/e2e` | Tests the finished app with simulated input: `loopwin-e2e path\to\loopwin.exe`. |
+| `crates/e2e` | Tests the finished app with simulated input: `loopwin-e2e path\to\loopwin.exe`. Also tests updating. |
 | `packaging` | The setup, and the scripts that make both downloads and prepare a release. |
 
 ## Credits and license

@@ -9,7 +9,6 @@ use crate::hidpp::Mouse;
 use crate::keys::Key;
 
 pub const REPOSITORY: &str = "https://github.com/jasonr26/loop_win_rust";
-pub const RELEASES: &str = "https://github.com/jasonr26/loop_win_rust/releases";
 
 /// Windows refuses to open anything longer.
 const MAX_URL: usize = 2000;

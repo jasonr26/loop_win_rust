@@ -19,6 +19,8 @@ mod motion;
 #[cfg(windows)]
 mod mover;
 #[cfg(windows)]
+mod net;
+#[cfg(windows)]
 mod overlay;
 #[cfg(windows)]
 mod paint;
@@ -31,10 +33,16 @@ mod tray;
 #[cfg(windows)]
 mod ui;
 #[cfg(windows)]
+mod updates;
+#[cfg(windows)]
 mod win;
 
 #[cfg(windows)]
 fn main() {
+    // An update asks this first, to find out whether the new version starts at all
+    if std::env::args().any(|a| a == updates::CHECK) {
+        return;
+    }
     controller::run();
 }
 

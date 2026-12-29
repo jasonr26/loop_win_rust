@@ -2,18 +2,25 @@
 # Makes both downloads from a finished loopwin.exe: a zip that runs without installing, and a setup file.
 # Needs cargo, python3, zip and makensis (Ubuntu: apt install nsis).
 #
-# packaging/package.sh path/to/loopwin.exe [target]
+# packaging/package.sh path/to/loopwin.exe [target] [folder]
+#
+# The folder is dist, unless it is given. Only another folder can get a program that was built to test updating.
 set -euo pipefail
 
 exe=$(realpath "$1")
 target=${2:-x86_64-pc-windows-msvc}
 cd "$(dirname "$0")/.."
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml)
-out=$PWD/dist
+out=$(realpath -m "${3:-dist}")
 files=$out/LoopWin
 
 if grep -qa 'VCRUNTIME140' "$exe"; then
     echo "This loopwin.exe needs the Visual C++ runtime, so it wouldn't start on every PC." >&2
+    exit 1
+fi
+
+if [ -z "${3:-}" ] && grep -qa '127.0.0.1:47123' "$exe"; then
+    echo "This loopwin.exe is for testing updates. It wouldn't find the real ones." >&2
     exit 1
 fi
 

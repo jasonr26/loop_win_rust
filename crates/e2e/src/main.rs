@@ -2,6 +2,11 @@
 //!
 //! Usage: `loopwin-e2e path\to\loopwin.exe [show menu|show hold]`. Takes over the mouse and keyboard for a few seconds.
 //! It uses its own settings, so yours are left alone, but quit LoopWin first.
+//!
+//! `loopwin-e2e update ...` tests updating instead, see `update.rs`.
+
+#[cfg(windows)]
+mod update;
 
 #[cfg(not(windows))]
 fn main() {
@@ -11,6 +16,9 @@ fn main() {
 
 #[cfg(windows)]
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("update") {
+        update::main();
+    }
     windows::main();
 }
 
@@ -210,7 +218,8 @@ mod windows {
     fn start(program: &str) -> Child {
         let folder = std::env::temp_dir().join("loopwin-e2e");
         std::fs::create_dir_all(folder.join("LoopWin")).unwrap();
-        let settings = r#"{ "click_trigger": "F13", "hold_trigger": "Right Ctrl", "excluded_apps": [] }"#;
+        let settings =
+            r#"{ "click_trigger": "F13", "hold_trigger": "Right Ctrl", "excluded_apps": [], "check_updates": false }"#;
         std::fs::write(folder.join("LoopWin").join("settings.json"), settings).unwrap();
         let _ = std::fs::remove_file(folder.join("LoopWin").join("usage.json"));
         let child = Command::new(program).arg("--background").env("APPDATA", folder).spawn().expect("could not start");

@@ -97,10 +97,50 @@ FunctionEnd
 !insertmacro CloseLoopWin ""
 !insertmacro CloseLoopWin "un."
 
+; Keeps the old program until the new one is in place and starts, so a failed update leaves the old version working.
+Function ReplaceProgram
+  !define OLD "$INSTDIR\loopwin.old.exe"
+  !define NEW "$INSTDIR\loopwin.exe"
+  Delete "${OLD}"
+  Rename "${NEW}" "${OLD}"
+  ; Notes a problem with writing the file, in place of asking what to do
+  SetOverwrite try
+  ClearErrors
+  File "${FILES}/loopwin.exe"
+  SetOverwrite on
+  ${IfNot} ${Errors}
+    ExecWait '"${NEW}" --check' $0
+    ${IfNot} ${Errors}
+    ${AndIf} $0 == 0
+      Delete "${OLD}"
+      Return
+    ${EndIf}
+  ${EndIf}
+
+  ${If} ${FileExists} "${OLD}"
+    ; Something else may still be looking at the new file, such as a virus scanner
+    ${For} $1 1 50
+      Delete "${NEW}"
+      ${IfNot} ${FileExists} "${NEW}"
+        ${Break}
+      ${EndIf}
+      Sleep 100
+    ${Next}
+    Rename "${OLD}" "${NEW}"
+  ${EndIf}
+  ${If} ${Silent}
+  ${AndIf} $WasRunning == 1
+    Exec '"${NEW}" --background --update-failed'
+  ${EndIf}
+  MessageBox MB_ICONSTOP "Windows didn't let the new version of LoopWin start, so it wasn't installed. If you had an earlier version, it is still there." /SD IDOK
+  SetErrorLevel 3
+  Abort "LoopWin wasn't installed."
+FunctionEnd
+
 Section
   Call CloseLoopWin
   SetOutPath "$INSTDIR"
-  File "${FILES}/loopwin.exe"
+  Call ReplaceProgram
   File "${FILES}/README.md"
   File "${FILES}/LICENSE"
   File "${FILES}/THIRD-PARTY-LICENSES.txt"
@@ -122,7 +162,7 @@ Section
   ; With a normal setup, the last page offers to start it
   ${If} ${Silent}
   ${AndIf} $WasRunning == 1
-    Exec '"$INSTDIR\loopwin.exe" --background'
+    Exec '"$INSTDIR\loopwin.exe" --background --updated'
   ${EndIf}
 SectionEnd
 
@@ -134,6 +174,7 @@ Section Uninstall
   Call un.CloseLoopWin
   ; Only what the setup put there, in case the folder holds other files too
   Delete "$INSTDIR\loopwin.exe"
+  Delete "$INSTDIR\loopwin.old.exe"
   Delete "$INSTDIR\README.md"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\THIRD-PARTY-LICENSES.txt"
@@ -154,6 +195,7 @@ Section Uninstall
     Delete "$APPDATA\LoopWin\settings.broken.json"
     Delete "$APPDATA\LoopWin\usage.json"
     Delete "$APPDATA\LoopWin\usage.broken.json"
+    Delete "$APPDATA\LoopWin\told-about.txt"
     RMDir "$APPDATA\LoopWin"
     keep:
   ${EndIf}

@@ -91,6 +91,9 @@ pub struct Settings {
     /// Eight directions clockwise from the top, then the middle.
     pub menu_actions: Vec<Action>,
     pub keybinds: Vec<Keybind>,
+
+    /// Asks GitHub for a newer version now and then.
+    pub check_updates: bool,
 }
 
 pub const SLOTS: [&str; 9] =
@@ -161,6 +164,7 @@ impl Default for Settings {
             gradient: [0x3B, 0x82, 0xF6],
             menu_actions: default_menu_actions(),
             keybinds: default_keybinds(),
+            check_updates: true,
         }
     }
 }
