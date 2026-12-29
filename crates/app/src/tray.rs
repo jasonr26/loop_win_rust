@@ -9,18 +9,20 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::shared::{PAUSED, WM_TRAY};
 use crate::win::{cursor_position, wide};
-use crate::{startup, updates};
+use crate::{startup, stash, updates};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Choice {
     Update,
     Settings,
+    BringBack,
     Pause,
     StartWithWindows,
     Quit,
 }
 
-const CHOICES: [Choice; 5] = [Choice::Update, Choice::Settings, Choice::Pause, Choice::StartWithWindows, Choice::Quit];
+const CHOICES: [Choice; 6] =
+    [Choice::Update, Choice::Settings, Choice::Pause, Choice::StartWithWindows, Choice::Quit, Choice::BringBack];
 
 pub struct Tray {
     window: HWND,
@@ -102,6 +104,9 @@ impl Tray {
                 AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
             }
             add(2, 0, "Settings");
+            if stash::count() > 0 {
+                add(6, 0, "Bring back stashed windows");
+            }
             add(3, checked(PAUSED.load(Ordering::Relaxed)), "Pause");
             add(4, checked(startup::is_enabled()), "Start with Windows");
             AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());

@@ -13,7 +13,7 @@ fn screen(id: isize, x: f64, w: f64, h: f64) -> Screen {
 }
 
 fn window(placement: Placement) -> Window {
-    Window { id: 7, placement, fixed_size: false, others: vec![] }
+    Window { id: 7, placement, fixed_size: false, others: vec![], stashed_from: None }
 }
 
 fn open(placement: Placement, history: &mut History) -> Session {
@@ -189,7 +189,8 @@ fn gaps_are_the_same_everywhere() {
 
 #[test]
 fn every_action_stays_on_screen_and_has_a_sane_size() {
-    let input = Input { bounds: AREA, window: Some(START.frame), step: 20.0, ..Default::default() };
+    let input =
+        Input { bounds: AREA, window: Some(START.frame), unstash: Some(START.frame), step: 20.0, ..Default::default() };
     for &d in GROUPS.iter().flat_map(|(_, g)| *g).chain(&[Custom]) {
         let action = Action::from(d);
         let r = raw(&action, &input).map(|r| finish(&action, r, &input));

@@ -2,6 +2,7 @@
 
 use crate::action::{Action, Anchor, Direction, Direction::*};
 use crate::geometry::Rect;
+use crate::stash::Edge;
 
 const MINIMUM_SIZE: f64 = 110.0;
 
@@ -15,6 +16,8 @@ pub struct Input<'a> {
     pub base: Option<Rect>,
     pub undo: Option<Rect>,
     pub initial: Option<Rect>,
+    /// Where a stashed window was before.
+    pub unstash: Option<Rect>,
     pub others: &'a [Rect],
     pub step: f64,
     pub gap: f64,
@@ -43,7 +46,13 @@ pub fn raw(action: &Action, input: &Input) -> Option<Rect> {
         _ => {}
     }
 
+    if d == Unstash {
+        return input.unstash;
+    }
     let w = input.window?;
+    if let Some(edge) = Edge::of(d) {
+        return Some(edge.shown(&w, &b));
+    }
     Some(match d {
         d if d.is_move() => shift(d, input.base.unwrap_or(w), input.step),
         d if d.is_incremental() && input.fixed_size => w,
@@ -60,7 +69,7 @@ pub fn raw(action: &Action, input: &Input) -> Option<Rect> {
 /// Applies the gap between windows, and keeps windows that can't be resized at their own size.
 pub fn finish(action: &Action, raw: Rect, input: &Input) -> Rect {
     let d = action.direction;
-    if matches!(d, Undo | InitialFrame) {
+    if matches!(d, Undo | InitialFrame | Unstash) || d.stashes() {
         return raw;
     }
     if let (true, Some(w)) = (input.fixed_size, input.window) {

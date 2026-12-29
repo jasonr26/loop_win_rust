@@ -23,6 +23,8 @@ pub const WM_QUIT_APP: u32 = WM_APP + 6;
 /// A person started or stopped dragging a window by its title bar or edges. `lparam` is the window.
 pub const WM_DRAG_START: u32 = WM_APP + 7;
 pub const WM_DRAG_END: u32 = WM_APP + 8;
+/// Another window came to the front. `lparam` is that window.
+pub const WM_SWITCHED: u32 = WM_APP + 9;
 
 static SETTINGS: LazyLock<RwLock<Arc<Settings>>> =
     LazyLock::new(|| RwLock::new(Arc::new(Settings::load(&settings_path()))));

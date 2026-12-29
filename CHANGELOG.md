@@ -2,6 +2,12 @@
 
 Each release takes its notes from here. Lines aren't wrapped, because GitHub would show every line break in the notes.
 
+## 0.8.0
+
+- **Stash.** Tuck a window behind the left, right or bottom edge of the screen, so that only a thin strip of it shows. Point at the strip, and the window slides out. Move away, and it hides again. This suits a chat, music or notes. While you hold **Right Ctrl**, or while the menu is open, press **A**, **D** or **S** to hide the window at the left, right or bottom, and **W** to bring it back.
+- **Hidden windows never get lost.** All of them come back when you quit LoopWin, when it crashes, and when the screen they are on is unplugged. **Bring back stashed windows** in the menu of the icon next to the clock does it at any time.
+- **Settings for it** are under **Behavior**: how wide the strip is, and whether LoopWin switches to a window that slides out. The keys are on the **Keyboard** page, and any side of the menu can stash too.
+
 ## 0.7.0
 
 - **Mouse buttons keep their normal job.** With the middle, back or forward button as the trigger, a quick click still does what it always did, such as closing a browser tab. Hold the button or move toward a side for the menu. If you opened the menu with one quick click of such a button until now, turn off **Keep the button's normal job** on the **Trigger** page to go on that way. There you can also set how long to hold it.

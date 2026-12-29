@@ -29,6 +29,8 @@ mod shared;
 #[cfg(windows)]
 mod startup;
 #[cfg(windows)]
+mod stash;
+#[cfg(windows)]
 mod tray;
 #[cfg(windows)]
 mod ui;
@@ -41,6 +43,9 @@ mod win;
 fn main() {
     // An update asks this first, to find out whether the new version starts at all
     if std::env::args().any(|a| a == updates::CHECK) {
+        return;
+    }
+    if stash::guard() {
         return;
     }
     controller::run();

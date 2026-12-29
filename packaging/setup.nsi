@@ -235,6 +235,7 @@ Section Uninstall
     Delete "$APPDATA\LoopWin\usage.json"
     Delete "$APPDATA\LoopWin\usage.broken.json"
     Delete "$APPDATA\LoopWin\told-about.txt"
+    Delete "$APPDATA\LoopWin\stash.json"
     RMDir "$APPDATA\LoopWin"
     keep:
   ${EndIf}

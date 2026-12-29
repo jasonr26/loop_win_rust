@@ -7,6 +7,7 @@ use eframe::egui::{self, Color32, TextureHandle, TextureOptions, Ui, pos2, vec2}
 use loopwin_core::geometry::{Rect, Screen};
 use loopwin_core::session::{History, Placement, Session, Window};
 use loopwin_core::settings::Settings;
+use loopwin_core::stash::Edge;
 
 use crate::accent;
 use crate::controller::look;
@@ -146,7 +147,8 @@ impl Demo {
             Stage::Resting => {
                 let screen = Screen { id: 1, bounds, work_area: bounds, scale };
                 let placement = Placement { frame: self.window, maximized: false };
-                let window = Window { id: WINDOW, placement, fixed_size: false, others: Vec::new() };
+                let window =
+                    Window { id: WINDOW, placement, fixed_size: false, others: Vec::new(), stashed_from: None };
                 let session = Session::new(Some(window), screen.clone(), vec![screen], &mut self.history);
                 self.backdrop = settings.glass.then(|| self.blur(key, scale)).flatten();
                 self.frosted = None;
@@ -171,7 +173,10 @@ impl Demo {
                 {
                     let placed = |frame| Placement { frame, maximized: false };
                     self.history.add(WINDOW, placed(self.window), action, placed(frame));
-                    self.window = frame;
+                    self.window = match Edge::of(action.direction) {
+                        Some(edge) => edge.hidden(&frame, &session.screen.work_area, settings.stash_strip * scale),
+                        None => frame,
+                    };
                 }
                 self.stage = Stage::Resting;
             }

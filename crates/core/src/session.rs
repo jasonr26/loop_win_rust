@@ -6,6 +6,7 @@ use crate::action::{Action, Direction, Direction::*};
 use crate::frame;
 use crate::geometry::{Rect, Screen};
 use crate::settings::Settings;
+use crate::stash::Edge;
 
 /// Identifies a window. Holds a Windows `HWND`.
 pub type WindowId = isize;
@@ -23,6 +24,15 @@ pub struct Window {
     pub placement: Placement,
     pub fixed_size: bool,
     pub others: Vec<Rect>,
+    /// Where it was before it was stashed, if it is.
+    pub stashed_from: Option<Placement>,
+}
+
+impl Window {
+    /// Where it was put last, not counting the stash.
+    pub fn before(&self) -> Placement {
+        self.stashed_from.unwrap_or(self.placement)
+    }
 }
 
 #[derive(Debug)]
@@ -54,6 +64,8 @@ impl History {
             InitialFrame => {
                 self.0.remove(&id);
             }
+            // That is a place to wait, and the window then goes on from where it was
+            StashLeft | StashRight | StashBottom | Unstash => {}
             Undo => {
                 let Some(r) = self.0.get_mut(&id) else { return };
                 r.actions.pop();
@@ -153,7 +165,7 @@ pub struct Session {
 impl Session {
     pub fn new(window: Option<Window>, screen: Screen, screens: Vec<Screen>, history: &mut History) -> Self {
         if let Some(w) = &window {
-            history.sync(w.id, &w.placement);
+            history.sync(w.id, &w.before());
         }
         Self {
             window,
@@ -282,6 +294,12 @@ impl Session {
             self.switch_screen(action, settings, history);
             return;
         }
+        // For a stashed window, that was the last thing done to it
+        let is_stashed = self.window.as_ref().is_some_and(|w| w.stashed_from.is_some());
+        let action = if action.direction == Undo && is_stashed { &Unstash.into() } else { action };
+        if let (Some(edge), Some(w)) = (Edge::of(action.direction), &self.window) {
+            self.screen = edge.screen(&w.placement.frame, &self.screen, &self.screens);
+        }
         self.resolve(action, settings, history);
         self.action = Some(action.clone());
     }
@@ -289,12 +307,14 @@ impl Session {
     fn resolve(&mut self, action: &Action, settings: &Settings, history: &History) {
         let id = self.window.as_ref().map(|w| w.id);
         let input = frame::Input {
-            bounds: self.bounds(settings),
+            // Behind the edge there is no gap
+            bounds: if action.direction.stashes() { self.screen.work_area } else { self.bounds(settings) },
             window: self.window.as_ref().map(|w| w.placement.frame),
             fixed_size: self.window.as_ref().is_some_and(|w| w.fixed_size),
             base: self.base,
             undo: id.and_then(|id| history.previous(id)).map(|p| p.frame),
             initial: id.and_then(|id| history.initial(id)).map(|p| p.frame),
+            unstash: self.window.as_ref().and_then(|w| w.stashed_from).map(|p| p.frame),
             others: self.window.as_ref().map_or(&[], |w| &w.others),
             step: settings.step_size * self.screen.scale,
             gap: settings.window_gap * self.screen.scale,
@@ -333,6 +353,7 @@ impl Session {
         match self.action.as_ref()?.direction {
             Undo => history.previous(id),
             InitialFrame => history.initial(id),
+            Unstash => self.window.as_ref()?.stashed_from,
             _ => None,
         }
     }

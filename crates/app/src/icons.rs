@@ -90,7 +90,7 @@ pub fn action(painter: &egui::Painter, area: Rect, action: &Action, ink: Color32
         FocusUp | TopScreen | MoveUp | GrowTop | ShrinkBottom => arrow(0.0),
         FocusRight | RightScreen | NextScreen | MoveRight | GrowRight | ShrinkLeft => arrow(90.0),
         FocusDown | BottomScreen | MoveDown | GrowBottom | ShrinkTop => arrow(180.0),
-        FocusLeft | LeftScreen | PreviousScreen | MoveLeft | GrowLeft | ShrinkRight | Undo | InitialFrame => {
+        FocusLeft | LeftScreen | PreviousScreen | MoveLeft | GrowLeft | ShrinkRight | Undo | InitialFrame | Unstash => {
             arrow(270.0);
         }
         Larger | Smaller => {
@@ -98,6 +98,15 @@ pub fn action(painter: &egui::Painter, area: Rect, action: &Action, ink: Color32
             if action.direction == Larger {
                 painter.line_segment([c - vec2(0.0, 3.5), c + vec2(0.0, 3.5)], pen);
             }
+        }
+        StashLeft | StashRight | StashBottom => {
+            let (from, to, degrees) = match action.direction {
+                StashLeft => (inside.left_top(), inside.left_bottom(), 270.0),
+                StashRight => (inside.right_top(), inside.right_bottom(), 90.0),
+                _ => (inside.left_bottom(), inside.right_bottom(), 180.0),
+            };
+            arrow(degrees);
+            painter.line_segment([from, to], pen);
         }
         NoAction | Cycle => {}
         _ => {
@@ -109,6 +118,7 @@ pub fn action(painter: &egui::Painter, area: Rect, action: &Action, ink: Color32
                 base: None,
                 undo: None,
                 initial: None,
+                unstash: None,
                 others: &[],
                 step: 0.0,
                 gap: 0.0,

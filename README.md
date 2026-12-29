@@ -21,6 +21,7 @@ a side, and your window snaps into place. Inspired by [Loop](https://github.com/
 - **Gliding.** Windows slide into place instead of jumping. You can turn that off under **Behavior**.
 - **Snap by dragging.** Drag a window to a screen edge and let go. Turn it on under **Behavior**.
 - **Original size.** Drag a snapped window, and it goes back to the size it had before.
+- **Stash.** Tuck a window behind a screen edge and point there to slide it out, for example for a chat or notes.
 - **Keyboard shortcuts.** Do it all without the mouse, with or without the menu, and choose your own keys.
 - **Your colors.** Frosted glass in the colors of Windows, your wallpaper, one of 12 presets, or your own.
 
@@ -68,6 +69,8 @@ working in, and is ready to use without any setup.
 | Space | Maximize |
 | Enter | Center |
 | Z | Undo the last move |
+| A, D or S | [Stash](#stash) at the left, right or bottom edge |
+| W | Bring a stashed window back |
 | Right click or Esc | Close the menu and leave the window alone |
 
 ### Snap by dragging
@@ -84,6 +87,22 @@ this off or quit LoopWin.
 | Bottom edge | The left, center or right third |
 
 Press Esc before you let go to leave the window alone.
+
+### Stash
+
+Hold **Right Ctrl** and press **A**, and the window you are working in goes behind the left edge of the screen. Only a thin
+strip of it still shows. **D** hides it at the right edge, and **S** at the bottom.
+
+- Point at that part of the edge to slide the window out. It hides again when you move away.
+- Switch to it with Alt + Tab or the taskbar, and it slides out too. It stays until you switch to another window.
+- Press **W** to put it back where it was. Dragging it away or snapping it takes it out of the stash as well.
+
+You can stash several windows. At the same edge, each needs a part that no other covers, or else the older one comes back.
+With several screens, a window goes to an edge that has no other screen behind it.
+
+Hidden windows come back when you quit LoopWin, and when their screen is unplugged. While windows are stashed, a second
+LoopWin process waits in the background to bring them back in case the first one crashes. If both were ended, start LoopWin
+again. You can also choose **Bring back stashed windows** in the menu of the icon next to the clock.
 
 ### Which buttons work
 
@@ -110,6 +129,7 @@ at first, because other apps may use the same keys. Each needs Ctrl, Alt or Win,
   when you ask for it. You can turn off the automatic look under **About**. LoopWin sends nothing about you or what you do.
   As with any website, GitHub sees your internet address.
 - It doesn't store or log what you type.
+- For stashed windows, it keeps the name of the program and the window's place in a file on your PC, to bring them back.
 - It counts how often you use each action, which you can see under **About**. The count stays on your PC.
 - For the frosted glass, it takes a small, blurred picture of the screen when the menu opens. The picture is never saved,
   and is gone when the menu closes. You can turn the glass off under **Colors**.
@@ -117,11 +137,12 @@ at first, because other apps may use the same keys. Each needs Ctrl, Alt or Win,
 
 ## Limits
 
+- While something is stashed, a window in front can cover the strip. Pointing at the edge still works.
 - To move an app that runs as administrator, LoopWin has to run as administrator too.
 - Some apps can't get as small as the preview shows.
 - Full-screen apps, such as games, are left alone unless you change that under **Behavior**.
 - Some apps redraw slowly while they move, so gliding can look choppy there.
-- Some features of Loop are missing: stashing windows, trackpad gestures, and control from other apps.
+- Some features of Loop are missing: trackpad gestures and control from other apps.
 
 ## Something not working?
 

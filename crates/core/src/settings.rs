@@ -88,6 +88,10 @@ pub struct Settings {
     pub windows_snaps_too: bool,
     /// Gives a snapped window its old size back when it is dragged away.
     pub restore_on_drag: bool,
+    /// How much of a stashed window can be seen, at 100% scale.
+    pub stash_strip: f64,
+    /// Whether a stashed window that slides out is ready to type in.
+    pub stash_focus: bool,
     pub step_size: f64,
     pub window_gap: f64,
     pub screen_gap: f64,
@@ -153,6 +157,15 @@ pub fn default_keybinds() -> Vec<Keybind> {
         bind("Up + Left", TopLeftQuarter.into()),
         bind("Z", Undo.into()),
     ]
+    .into_iter()
+    .chain(stash_keybinds())
+    .collect()
+}
+
+/// Under the left hand, in the same shape as the arrow keys.
+fn stash_keybinds() -> [Keybind; 4] {
+    [("A", StashLeft), ("D", StashRight), ("S", StashBottom), ("W", Unstash)]
+        .map(|(keys, direction)| Keybind { keys: keys.into(), action: direction.into() })
 }
 
 /// The settings that are on one page, so that they can go back to their defaults together.
@@ -173,7 +186,11 @@ impl Part {
 /// Offered on the Keyboard page. Not there from the start, since other apps may use the same keys.
 pub fn suggested_shortcuts() -> Vec<Keybind> {
     let same_with_more_keys = |k: &Keybind| Keybind { keys: format!("Ctrl + Alt + {}", k.keys), ..k.clone() };
-    default_keybinds().iter().filter(|k| !k.keys.contains('+')).map(same_with_more_keys).collect()
+    default_keybinds()
+        .iter()
+        .filter(|k| !k.keys.contains('+') && !stash_keybinds().contains(k))
+        .map(same_with_more_keys)
+        .collect()
 }
 
 impl Default for Settings {
@@ -198,6 +215,8 @@ impl Default for Settings {
             drag_to_snap: false,
             windows_snaps_too: false,
             restore_on_drag: true,
+            stash_strip: 20.0,
+            stash_focus: true,
             step_size: 20.0,
             window_gap: 0.0,
             screen_gap: 0.0,
@@ -234,6 +253,7 @@ impl Settings {
         self.hold_menu_delay_ms = self.hold_menu_delay_ms.min(2000);
         self.button_wait_ms = self.button_wait_ms.clamp(50, 1000);
         self.step_size = self.step_size.clamp(1.0, 500.0);
+        self.stash_strip = self.stash_strip.clamp(1.0, 60.0);
         self.window_gap = self.window_gap.clamp(0.0, 200.0);
         self.screen_gap = self.screen_gap.clamp(0.0, 200.0);
         self.menu_thickness = self.menu_thickness.clamp(5.0, 35.0);
@@ -257,7 +277,7 @@ impl Settings {
             Part::Keyboard => copy!(shift_reverses_cycles step_size keybinds shortcuts),
             Part::Behavior => copy!(
                 move_to_pointer_screen focus_after_move restart_cycles animation glide restore_on_drag drag_to_snap
-                windows_snaps_too window_gap screen_gap ignore_fullscreen excluded_apps
+                windows_snaps_too stash_strip stash_focus window_gap screen_gap ignore_fullscreen excluded_apps
             ),
             Part::Colors => copy!(accent_source accent use_gradient gradient glass),
             Part::Menu => copy!(show_menu menu_thickness menu_corner_radius menu_actions),
@@ -287,8 +307,15 @@ impl Settings {
                 json["use_gradient"] = true.into();
             }
         }
+        let is_older_than_stash = json.get("keybinds").is_some() && json.get("stash_strip").is_none();
         let mut s: Settings = serde_json::from_value(json)?;
         s.normalize();
+        if is_older_than_stash {
+            // The keys that came with it, unless they do something else already
+            let is_free = |new: &Keybind| !s.keybinds.iter().any(|k| k.keys == new.keys);
+            let new: Vec<Keybind> = stash_keybinds().into_iter().filter(is_free).collect();
+            s.keybinds.extend(new);
+        }
         Ok(s)
     }
 

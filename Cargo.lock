@@ -1108,7 +1108,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "loopwin"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "eframe",
  "egui-winit",
@@ -1122,7 +1122,7 @@ dependencies = [
 
 [[package]]
 name = "loopwin-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "flate2",
  "serde",
@@ -1133,7 +1133,7 @@ dependencies = [
 
 [[package]]
 name = "loopwin-e2e"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "loopwin-core",
  "sha2",

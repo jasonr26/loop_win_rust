@@ -19,10 +19,12 @@ use windows_sys::Win32::System::Threading::{
     WaitForSingleObject,
 };
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
 use windows_sys::Win32::UI::Input::*;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+use crate::stash;
 
 /// Text for Win32 functions: UTF-16, ending in a zero.
 pub fn wide(text: &str) -> Vec<u16> {
@@ -48,6 +50,11 @@ pub fn is_drag_button_held() -> bool {
         let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
         GetAsyncKeyState(button as i32) < 0
     }
+}
+
+pub fn is_any_button_held() -> bool {
+    // SAFETY: always safe to call
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].into_iter().any(|b| unsafe { GetAsyncKeyState(b as i32) } < 0)
 }
 
 /// Whether Windows itself snaps windows that are dragged to a screen edge. `None` when all its snapping is off.
@@ -157,6 +164,14 @@ pub fn screen_of(window: HWND) -> Option<Screen> {
     screen_info(unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) })
 }
 
+/// The screen that shows most of a frame.
+pub fn screen_showing(frame: &Rect) -> Option<Screen> {
+    let r =
+        RECT { left: frame.x as i32, top: frame.y as i32, right: frame.right() as i32, bottom: frame.bottom() as i32 };
+    // SAFETY: `r` outlives the call
+    screen_info(unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST) })
+}
+
 pub fn window_rect(window: HWND) -> RECT {
     let mut r = RECT::default();
     // SAFETY: `r` outlives the call, and a stale handle leaves it empty
@@ -200,6 +215,14 @@ pub fn placement(window: HWND) -> Placement {
         }
     }
     Placement { frame: from_rect(visible_rect(window)), maximized }
+}
+
+/// Where a window is, or where it would be if it weren't minimized or maximized.
+pub fn usual_frame(window: HWND) -> Rect {
+    let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    // SAFETY: `p` outlives the call, and a stale handle only makes these fail
+    let minimized = unsafe { IsIconic(window) != 0 && GetWindowPlacement(window, &mut p) != 0 };
+    if minimized { from_rect(p.rcNormalPosition) } else { placement(window).frame }
 }
 
 fn class_name(window: HWND) -> String {
@@ -249,6 +272,41 @@ pub fn focused_window() -> Option<HWND> {
     is_ordinary(window).then_some(window)
 }
 
+/// The window in use, whatever it is.
+pub fn front_window() -> HWND {
+    // SAFETY: always safe to call
+    unsafe { GetForegroundWindow() }
+}
+
+/// The window or the part of one that is at a point. Can be null.
+pub fn part_at(x: i32, y: i32) -> HWND {
+    // SAFETY: always safe to call
+    unsafe { WindowFromPoint(POINT { x, y }) }
+}
+
+pub fn desktop() -> HWND {
+    // SAFETY: always safe to call
+    unsafe { GetShellWindow() }
+}
+
+/// Whether a menu of this window is open.
+pub fn is_in_menu(window: HWND) -> bool {
+    let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    // SAFETY: `info` outlives the call, and a stale handle only makes it fail
+    unsafe {
+        let thread = GetWindowThreadProcessId(window, std::ptr::null_mut());
+        GetGUIThreadInfo(thread, &mut info) != 0 && info.flags & (GUI_INMENUMODE | GUI_POPUPMENUMODE) != 0
+    }
+}
+
+/// The number of the process a window belongs to.
+pub fn process_of(window: HWND) -> u32 {
+    let mut id = 0;
+    // SAFETY: `id` outlives the call, and a stale handle leaves it zero
+    unsafe { GetWindowThreadProcessId(window, &mut id) };
+    id
+}
+
 /// Every ordinary window, front to back.
 pub fn ordinary_windows() -> Vec<HWND> {
     unsafe extern "system" fn add(window: HWND, list: LPARAM) -> i32 {
@@ -272,7 +330,12 @@ pub fn describe(window: HWND) -> Window {
         id: window as isize,
         placement: placement(window),
         fixed_size: style & WS_THICKFRAME == 0,
-        others: ordinary_windows().into_iter().filter(|&w| w != window).map(|w| from_rect(visible_rect(w))).collect(),
+        others: ordinary_windows()
+            .into_iter()
+            .filter(|&w| w != window && !stash::contains(w))
+            .map(|w| from_rect(visible_rect(w)))
+            .collect(),
+        stashed_from: stash::before(window),
     }
 }
 
@@ -291,9 +354,7 @@ pub fn program_name(window: HWND) -> Option<String> {
     let mut length = buffer.len() as u32;
     // SAFETY: the pointers outlive the calls, and the process handle is closed
     unsafe {
-        let mut id = 0;
-        GetWindowThreadProcessId(window, &mut id);
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, process_of(window));
         if process.is_null() {
             return None;
         }

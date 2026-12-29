@@ -22,7 +22,7 @@ use crate::fluent::{self, Kind, ROUND, boxed, focus_ring};
 use crate::paint::Paint;
 use crate::shared::{self, lock};
 use crate::updates::{self, State};
-use crate::{accent, hid, hooks, icons, startup, win};
+use crate::{accent, hid, hooks, icons, startup, stash, win};
 
 static OPEN: Mutex<Option<egui::Context>> = Mutex::new(None);
 static RECORDED: Mutex<Option<Option<Chord>>> = Mutex::new(None);
@@ -825,6 +825,43 @@ impl App {
         });
     }
 
+    fn stash(&mut self, ui: &mut Ui) {
+        let s = &mut self.settings;
+        section(
+            ui,
+            "Stash",
+            "Tuck a window behind a screen edge, so that only a strip of it shows. Point there to slide it out.",
+        );
+        card(ui, |ui| {
+            for direction in [Direction::StashLeft, Direction::StashRight, Direction::StashBottom, Direction::Unstash] {
+                ui.horizontal(|ui| {
+                    icons::action_in(ui, &direction.into());
+                    row(ui, direction.label(), |ui| {
+                        match s.keybinds.iter().find(|k| k.action.direction == direction && !k.keys.is_empty()) {
+                            Some(k) => keycaps_from_right(ui, &k.keys),
+                            None => _ = ui.weak("No key"),
+                        }
+                    });
+                });
+            }
+            let text = "Open the menu, then press the key. You can change the keys on the Keyboard page.";
+            ui.label(RichText::new(text).weak());
+            line(ui);
+            slider(ui, "Width of the strip", &mut s.stash_strip, DEFAULTS.stash_strip, 1.0..=60.0, " px");
+            line(ui);
+            toggle(ui, "Switch to the window when it slides out", &mut s.stash_focus);
+            let n = stash::count();
+            if n > 0 {
+                line(ui);
+                let label = if n == 1 { "1 window is stashed".into() } else { format!("{n} windows are stashed") };
+                let name = if n == 1 { "Bring it back" } else { "Bring them back" };
+                if row(ui, &label, |ui| button(ui, name).clicked()) {
+                    stash::ask_for_all_back();
+                }
+            }
+        });
+    }
+
     fn behavior_page(&mut self, ui: &mut Ui) {
         section(ui, "General", "");
         card(ui, |ui| {
@@ -847,6 +884,8 @@ impl App {
 
         self.animation(ui);
         self.dragging(ui);
+
+        self.stash(ui);
 
         let s = &mut self.settings;
         section(ui, "Spacing", "");
@@ -982,6 +1021,7 @@ impl App {
                  it. It sends nothing about you or what you do. As with any website, GitHub sees your internet address.",
             );
             ui.label("LoopWin doesn't store or log what you type.");
+            ui.label("For stashed windows, it keeps the program's name and the window's place on this PC, to bring them back.");
             ui.label(
                 "For the frosted glass it takes a tiny blurred picture of the screen each time the menu opens. \
                  That picture is never saved.",
@@ -1391,6 +1431,15 @@ fn keycaps(ui: &mut Ui, keys: &str) {
         ui.painter().add(fluent::control(ui, area, Kind::Key, 0.0, 0.0, false));
         ui.painter().galley(area.center() - text.size() / 2.0, text, color);
     }
+}
+
+/// The same in a place that is filled from the right.
+fn keycaps_from_right(ui: &mut Ui, keys: &str) {
+    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        let parts = keys.split(" + ").count() as f32;
+        ui.add_space((ui.available_width() - parts * 36.0).max(0.0));
+        keycaps(ui, keys);
+    });
 }
 
 /// Marks the chosen color with an edge and a check mark.

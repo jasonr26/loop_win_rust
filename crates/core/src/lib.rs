@@ -11,5 +11,6 @@ pub mod mice;
 pub mod report;
 pub mod session;
 pub mod settings;
+pub mod stash;
 pub mod update;
 pub mod usage;

@@ -12,6 +12,7 @@ use loopwin_core::geometry::Rect;
 use loopwin_core::input::{Event, TriggerKind};
 use loopwin_core::session::{History, MIDDLE_SLOT, Session, nearest, slot_at};
 use loopwin_core::settings::{Settings, Target};
+use loopwin_core::stash::Edge;
 use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
@@ -25,8 +26,9 @@ use crate::overlay::Overlay;
 use crate::paint::Icon;
 use crate::shared::{
     self, MENU_OPEN, PAUSED, WM_DRAG_END, WM_DRAG_START, WM_INPUT_EVENTS, WM_NOTICE, WM_OPEN_SETTINGS, WM_QUIT_APP,
-    WM_REFRESH, WM_TRAY,
+    WM_REFRESH, WM_SWITCHED, WM_TRAY,
 };
+use crate::stash::{self, Keeper};
 use crate::tray::{Choice, Tray};
 use crate::win::{self, wide};
 use crate::{accent, hid, hooks, startup, ui, updates};
@@ -65,6 +67,8 @@ pub fn run() {
         overlay: Overlay::new(),
         open: None,
         drag: None,
+        is_dragging: false,
+        stash: Keeper::start(),
         settings: shared::settings(),
         notice_about_update: false,
     };
@@ -118,14 +122,14 @@ fn create_window() -> HWND {
 unsafe extern "system" fn window_procedure(window: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let put = |message, lparam| INBOX.with_borrow_mut(|i| i.push_back((message, lparam)));
     match message {
-        WM_INPUT_EVENTS | WM_TRAY | WM_OPEN_SETTINGS | WM_NOTICE | WM_REFRESH | WM_DRAG_START | WM_DRAG_END => {
-            put(message, lparam)
-        }
+        WM_INPUT_EVENTS | WM_TRAY | WM_OPEN_SETTINGS | WM_NOTICE | WM_REFRESH | WM_DRAG_START | WM_DRAG_END
+        | WM_SWITCHED => put(message, lparam),
         WM_QUIT_APP | WM_CLOSE => put(WM_QUIT_APP, 0),
         WM_WTSSESSION_CHANGE => put(WM_REFRESH, 0),
         WM_POWERBROADCAST if wparam as u32 == PBT_APMRESUMEAUTOMATIC => put(WM_REFRESH, 0),
         WM_ENDSESSION if wparam != 0 => {
             // Windows ends the program as soon as this returns
+            stash::session_ends();
             shared::save_settings();
             hid::stop();
         }
@@ -171,6 +175,9 @@ struct App {
     overlay: Overlay,
     open: Option<Opened>,
     drag: Option<Dragged>,
+    /// Whether any window is being dragged or resized, also one that LoopWin leaves alone.
+    is_dragging: bool,
+    stash: Keeper,
     /// As they were when the menu opened.
     settings: Arc<Settings>,
     /// Whether the last message from the tray icon was about an update.
@@ -194,6 +201,8 @@ impl App {
             MENU_OPEN.store(self.open.is_some(), Ordering::Relaxed);
 
             self.follow_drag();
+            self.is_dragging &= win::is_any_button_held();
+            self.stash.tick(self.open.is_some() || self.is_dragging);
 
             if self.overlay.is_animating() {
                 self.overlay.tick();
@@ -215,6 +224,7 @@ impl App {
             };
             // SAFETY: waits for messages only, so there are no handles to pass
             unsafe {
+                let wait = wait.min(self.stash.wait());
                 MsgWaitForMultipleObjectsEx(0, std::ptr::null(), wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             }
         }
@@ -235,8 +245,15 @@ impl App {
                 }
             }
             WM_REFRESH => hooks::refresh(),
-            WM_DRAG_START => self.drag_started(lparam as HWND),
-            WM_DRAG_END => self.drag_ended(lparam as HWND),
+            WM_DRAG_START => {
+                self.is_dragging = true;
+                self.drag_started(lparam as HWND);
+            }
+            WM_DRAG_END => {
+                self.is_dragging = false;
+                self.drag_ended(lparam as HWND);
+            }
+            WM_SWITCHED => self.stash.switched_to(lparam as HWND, self.open.is_some()),
             WM_ADD_TRAY => self.tray.add(),
             WM_QUIT_APP => self.quit(),
             WM_TRAY => match lparam as u32 {
@@ -269,12 +286,14 @@ impl App {
                     self.tray.notify("Windows didn't allow changing which apps start with it.");
                 }
             }
+            Choice::BringBack => self.stash.bring_all_back(),
             Choice::Quit => self.quit(),
         }
     }
 
-    fn quit(&self) -> ! {
+    fn quit(&mut self) -> ! {
         self.tray.remove();
+        self.stash.stop();
         shared::save_settings();
         win::pause_windows_snapping(false);
         hid::stop();
@@ -393,7 +412,7 @@ impl App {
     }
 
     /// Does what was chosen.
-    fn place(&self, s: &Session) {
+    fn place(&mut self, s: &Session) {
         let (Some(window), Some(action)) = (&s.window, &s.action) else { return };
         if action.direction == NoAction {
             return;
@@ -410,9 +429,20 @@ impl App {
         if moves && s.frame.is_none() && returns_to.is_none() {
             return;
         }
+        let handle = window.id as HWND;
+        if let (Some(edge), Some(frame)) = (Edge::of(action.direction), s.frame) {
+            if self.stash.add(handle, edge, window.before(), &frame, &s.screen) {
+                shared::count(action.direction);
+            }
+            return;
+        }
+        // One that only gets another size stays stashed, and so does one that is minimized for a while or closes
+        if moves && (!action.direction.is_incremental() || action.direction.is_move()) {
+            self.stash.forget(handle);
+        }
         mover::submit(Job {
             window: window.id,
-            before: window.placement,
+            before: window.before(),
             action: action.clone(),
             frame: s.frame,
             screen: s.screen.clone(),
@@ -535,6 +565,7 @@ impl App {
             d.look_at_edge();
         }
         if let Some(Session { frame: Some(frame), action: Some(action), .. }) = &d.snap {
+            self.stash.forget(window);
             let snap = d.snap.as_ref().unwrap();
             mover::submit(Job {
                 window: window as isize,
@@ -621,7 +652,7 @@ fn is_excluded(window: HWND, settings: &Settings) -> bool {
 
 fn neighbor(window: HWND, side: Direction) -> Option<HWND> {
     let frame = |w: HWND| win::from_rect(win::visible_rect(w));
-    let others = win::ordinary_windows().into_iter().filter(|&w| w != window);
+    let others = win::ordinary_windows().into_iter().filter(|&w| w != window && !stash::contains(w));
     nearest(side, &frame(window), others, |&w| frame(w))
 }
 
@@ -639,6 +670,7 @@ pub fn look(s: &Session, origin: (i32, i32), scale: f64, settings: &Settings) ->
         None | Some(NoAction) => Icon::None,
         Some(Minimize | MinimizeOthers) => Icon::Minimize,
         Some(Close) => Icon::Close,
+        Some(d @ (StashLeft | StashRight | StashBottom)) => angle_of(&d.into(), None).map_or(Icon::None, Icon::Arrow),
         Some(_) => match (on_screen, angle) {
             (Some(r), _) => Icon::Frame { x: r.x, y: r.y, w: r.w, h: r.h },
             (None, Some(a)) => Icon::Arrow(a),
@@ -666,9 +698,9 @@ fn relative(frame: &Rect, screen: &Rect) -> Rect {
 fn angle_of(action: &Action, on_screen: Option<Rect>) -> Option<f64> {
     let fixed = match action.direction {
         FocusUp | TopScreen | MoveUp | GrowTop => 0.0,
-        FocusRight | RightScreen | NextScreen | MoveRight | GrowRight => 90.0,
-        FocusDown | BottomScreen | MoveDown | GrowBottom => 180.0,
-        FocusLeft | LeftScreen | PreviousScreen | MoveLeft | GrowLeft => 270.0,
+        FocusRight | RightScreen | NextScreen | MoveRight | GrowRight | StashRight => 90.0,
+        FocusDown | BottomScreen | MoveDown | GrowBottom | StashBottom => 180.0,
+        FocusLeft | LeftScreen | PreviousScreen | MoveLeft | GrowLeft | StashLeft => 270.0,
         _ => {
             let (x, y) = on_screen?.center();
             let (dx, dy) = (x - 0.5, y - 0.5);

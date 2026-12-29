@@ -105,6 +105,12 @@ directions! {
         FocusLeft = "Focus window to the left",
         FocusRight = "Focus window to the right",
     ],
+    "Stash": [
+        StashLeft = "Stash at the left edge",
+        StashRight = "Stash at the right edge",
+        StashBottom = "Stash at the bottom edge",
+        Unstash = "Bring back from the stash",
+    ],
     "Other": [
         Undo = "Undo",
         InitialFrame = "Original position",
@@ -162,6 +168,11 @@ impl Direction {
 
     pub fn moves_focus(self) -> bool {
         matches!(self, FocusUp | FocusDown | FocusLeft | FocusRight)
+    }
+
+    /// Whether it tucks the window behind a screen edge.
+    pub fn stashes(self) -> bool {
+        matches!(self, StashLeft | StashRight | StashBottom)
     }
 
     pub fn is_move(self) -> bool {

@@ -1,9 +1,11 @@
 //! Drives the finished program with simulated input and checks where a real window ends up.
 //!
-//! Usage: `loopwin-e2e path\to\loopwin.exe [buttons|show menu|show hold]`. Takes over the mouse and keyboard for a few seconds.
+//! Usage: `loopwin-e2e path\to\loopwin.exe [buttons|stash|show menu|show hold]`. Takes over the mouse and keyboard for a few seconds.
 //! It uses its own settings, so yours are left alone, but quit LoopWin first.
 //!
 //! `buttons` tests triggers that keep their normal job, double clicks and shortcuts without the menu.
+//!
+//! `stash` tests tucking windows behind the screen edges, and that all of them come back.
 //!
 //! `loopwin-e2e update ...` tests updating instead, see `update.rs`.
 
@@ -34,6 +36,7 @@ mod windows {
 
     use windows_sys::Win32::Foundation::*;
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+    use windows_sys::Win32::Graphics::Gdi::*;
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
     use windows_sys::Win32::UI::Accessibility::NotifyWinEvent;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
@@ -100,6 +103,7 @@ mod windows {
             // Wine moves windows like Windows does, but doesn't tell other programs
             WM_ENTERSIZEMOVE if is_wine() => announce(w, EVENT_SYSTEM_MOVESIZESTART),
             WM_EXITSIZEMOVE if is_wine() => announce(w, EVENT_SYSTEM_MOVESIZEEND),
+            WM_ACTIVATE if is_wine() && wparam as u32 & 0xFFFF != WA_INACTIVE => announce(w, EVENT_SYSTEM_FOREGROUND),
             WM_KEYDOWN if wparam == F13 as usize => _ = F13_PRESSES.fetch_add(1, Ordering::SeqCst),
             _ => {}
         }
@@ -109,6 +113,10 @@ mod windows {
 
     /// Opens an ordinary window on a thread of its own, so that it responds while the test waits.
     fn open_window(title: &'static str) -> HWND {
+        open_window_at(title, HOME)
+    }
+
+    fn open_window_at(title: &'static str, place: Edges) -> HWND {
         let (sender, receiver) = channel();
         std::thread::spawn(move || {
             // SAFETY: plain Win32 calls with strings that outlive them
@@ -124,7 +132,7 @@ mod windows {
                     ..std::mem::zeroed()
                 };
                 RegisterClassW(&info);
-                let (x, y, w, h) = (HOME[0], HOME[1], HOME[2] - HOME[0], HOME[3] - HOME[1]);
+                let (x, y, w, h) = (place[0], place[1], place[2] - place[0], place[3] - place[1]);
                 let none = std::ptr::null_mut();
                 let style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
                 let p = class.as_ptr();
@@ -441,6 +449,214 @@ mod windows {
         c.finish()
     }
 
+    fn hold_and_press(code: u16) {
+        key(VK_RCONTROL, true);
+        tap(code);
+        key(VK_RCONTROL, false);
+    }
+
+    fn front() -> HWND {
+        // SAFETY: always safe to call
+        unsafe { GetForegroundWindow() }
+    }
+
+    /// Every LoopWin that runs: the real one, and the one that waits for a crash.
+    fn quit(program: &mut Child) -> bool {
+        // SAFETY: the string outlives the calls
+        unsafe { PostMessageW(FindWindowW(wide("LoopWinMain").as_ptr(), std::ptr::null()), WM_CLOSE, 0, 0) };
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_secs(5) {
+            if !matches!(program.try_wait(), Ok(None)) {
+                return true;
+            }
+            wait(50);
+        }
+        false
+    }
+
+    /// Makes the screen smaller, or puts it back. Returns its new size.
+    fn change_screen(smaller: bool) -> Option<(i32, i32)> {
+        let none = std::ptr::null_mut();
+        // SAFETY: the pointers outlive the calls
+        unsafe {
+            if !smaller {
+                ChangeDisplaySettingsExW(std::ptr::null(), std::ptr::null(), none, 0, std::ptr::null());
+                return None;
+            }
+            let now = (GetSystemMetrics(SM_CXSCREEN) as u32, GetSystemMetrics(SM_CYSCREEN) as u32);
+            let mut mode = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..std::mem::zeroed() };
+            let mut i = 0;
+            while EnumDisplaySettingsW(std::ptr::null(), i, &mut mode) != 0 {
+                i += 1;
+                let size = (mode.dmPelsWidth, mode.dmPelsHeight);
+                let fits = size.0 < now.0 && size.0 >= 1000 && size.1 <= now.1 && size.1 >= 700;
+                if fits
+                    && ChangeDisplaySettingsExW(std::ptr::null(), &mode, none, 0, std::ptr::null())
+                        == DISP_CHANGE_SUCCESSFUL
+                {
+                    return Some((size.0 as i32, size.1 as i32));
+                }
+            }
+            None
+        }
+    }
+
+    fn stash(program: &str, window: HWND, other: HWND, [l, t, r, b]: Edges) -> ! {
+        const STRIP: i32 = 20;
+        const SETTINGS: &str = r#""hold_trigger": "Right Ctrl""#;
+        let mut c = Checks { failed: 0 };
+        let file = std::env::temp_dir().join("loopwin-e2e").join("LoopWin").join("stash.json");
+        let _ = std::fs::remove_file(&file);
+        let mut child = start_with(program, SETTINGS);
+        let (a, d, s, w) = (b'A' as u16, b'D' as u16, b'S' as u16, b'W' as u16);
+        let (away_x, away_y) = (l + (r - l) * 3 / 4, t + 60);
+
+        put_home(other);
+        put_home(window);
+        let home = edges(window);
+        let (width, height) = size(home);
+        let middle = (home[1] + home[3]) / 2;
+        let hidden_left = [l + STRIP - width, home[1], l + STRIP, home[3]];
+        let shown_left = [l, home[1], l + width, home[3]];
+        move_to(away_x, away_y);
+        let seen = watch(window, || {
+            hold_and_press(a);
+            wait(700);
+        });
+        c.is_at("a key hides the window behind the left edge", window, hidden_left);
+        c.check("it glides there", seen.len() > 5, format!(": {seen:?}"));
+        c.check("the window used before gets the keyboard", front() == other, String::new());
+        let saved = std::fs::read_to_string(&file).unwrap_or_default();
+        c.check("a file knows where it belongs", saved.contains("300"), format!(": {saved}"));
+
+        move_to(l, middle);
+        wait(100);
+        c.is_at("pointing at the edge slides it out", window, shown_left);
+        c.check("ready to use", front() == window, String::new());
+        move_to(l + width / 2, middle);
+        c.is_at("it stays while the pointer is on it", window, shown_left);
+        move_to(away_x, away_y);
+        c.is_at("and hides when the pointer leaves", window, hidden_left);
+        c.check("giving the keyboard back", front() == other, String::new());
+        move_to(l, home[1] / 2);
+        c.is_at("the edge beside it does nothing", window, hidden_left);
+        move_to(away_x, away_y);
+
+        // SAFETY: the window exists
+        unsafe { SetForegroundWindow(window) };
+        c.is_at("switching to it slides it out too", window, shown_left);
+        move_to(away_x - 40, away_y);
+        c.is_at("and it stays, wherever the pointer is", window, shown_left);
+        // SAFETY: the window exists
+        unsafe { SetForegroundWindow(other) };
+        c.is_at("until another window is used", window, hidden_left);
+
+        // SAFETY: the window exists
+        unsafe { SetForegroundWindow(window) };
+        wait(500);
+        hold_and_press(d);
+        let hidden_right = [r - STRIP, home[1], r - STRIP + width, home[3]];
+        move_to(away_x, away_y);
+        c.is_at("it can go to the right edge from there", window, hidden_right);
+        move_to(r - 1, middle);
+        c.is_at("and come out", window, [r - width, home[1], r, home[3]]);
+        hold_and_press(w);
+        c.is_at("a key brings it back to where it was", window, home);
+        move_to(l, middle);
+        c.is_at("then the edge does nothing any more", window, home);
+        move_to(away_x, away_y);
+
+        hold_and_press(s);
+        c.is_at("the bottom edge works", window, [home[0], b - STRIP, home[2], b - STRIP + height]);
+        move_to((home[0] + home[2]) / 2, b - 1);
+        c.is_at("in the same way", window, [home[0], b - height, home[2], b]);
+        hold_and_press(b'Z' as u16);
+        c.is_at("undo brings it back too", window, home);
+
+        hold_and_press(a);
+        wait(500);
+        move_to(l, middle);
+        wait(500);
+        drag(window, 500, 300);
+        drop_at(500, 300);
+        wait(200);
+        let dropped = edges(window);
+        move_to(away_x, away_y);
+        c.is_at("dragging it away takes it out of the stash", window, dropped);
+
+        // SAFETY: the window exists
+        unsafe { ShowWindow(window, SW_MAXIMIZE) };
+        wait(200);
+        hold_and_press(a);
+        wait(600);
+        let now = edges(window);
+        c.check("a maximized window can be stashed", now[2] == l + STRIP && now[0] < l, format!(": {now:?}"));
+        c.check("LoopWin quits", quit(&mut child), String::new());
+        wait(300);
+        // SAFETY: the window exists
+        c.check("and maximizes it again", unsafe { IsZoomed(window) } != 0, format!(": {:?}", edges(window)));
+
+        child = start_with(program, SETTINGS);
+        put_home(other);
+        put_home(window);
+        hold_and_press(a);
+        c.is_at("it works again after a restart", window, hidden_left);
+        // SAFETY: the window exists
+        unsafe { SetForegroundWindow(other) };
+        hold_and_press(d);
+        c.is_at("another one goes to another edge", other, hidden_right);
+        move_to(l, middle);
+        c.is_at("the first comes out", window, shown_left);
+        move_to(r - 1, middle);
+        c.is_at("and hides when the other does", window, hidden_left);
+        c.is_at("which is out now", other, [r - width, home[1], r, home[3]]);
+        move_to(away_x, away_y);
+        wait(700);
+        let _ = child.kill();
+        let _ = child.wait();
+        c.is_at("a crash brings hidden windows back", window, home);
+        c.is_at("all of them", other, home);
+
+        child = start_with(program, SETTINGS);
+        put_home(window);
+        hold_and_press(a);
+        c.is_at("it hides once more", window, hidden_left);
+        // SAFETY: the window exists, and its thread closes it
+        unsafe { PostMessageW(window, WM_CLOSE, 0, 0) };
+        wait(400);
+        let next = open_window_at("Next window", hidden_left);
+        // SAFETY: the window exists
+        unsafe { SetForegroundWindow(next) };
+        c.is_at("a window that opens where a hidden one was closed is brought in reach", next, home);
+        hold_and_press(d);
+        wait(600);
+        if let Some((width, height)) = change_screen(true) {
+            wait(2500);
+            let now = edges(next);
+            let at_edge = now[0] < width && now[2] > width && now[3] <= height;
+            c.check("a hidden window follows when the screen gets smaller", at_edge, format!(": {now:?} on {width}"));
+            change_screen(false);
+            wait(2500);
+            c.is_at("and when it gets larger again", next, [r - STRIP, now[1], r - STRIP + home[2] - home[0], now[3]]);
+        } else {
+            println!("skipped: this screen can't change its size");
+        }
+        hold_and_press(w);
+        // SAFETY: the window exists
+        unsafe { SetForegroundWindow(next) };
+        wait(600);
+        hold_and_press(w);
+        c.is_at("then it comes back", next, home);
+        c.check("LoopWin still runs", matches!(child.try_wait(), Ok(None)), String::new());
+        hold_and_press(a);
+        c.is_at("that one can hide too", next, hidden_left);
+        c.check("LoopWin quits again", quit(&mut child), String::new());
+        c.is_at("and leaves nothing hidden", next, home);
+        let saved = std::fs::read_to_string(&file).unwrap_or_default();
+        c.check("nor in the file", saved.contains("\"windows\": []"), format!(": {saved}"));
+        c.finish()
+    }
+
     pub fn main() {
         let arguments: Vec<String> = std::env::args().skip(1).collect();
         // SAFETY: always safe to call
@@ -455,6 +671,9 @@ mod windows {
         let left_half = [l, t, mx, b];
         if arguments.get(1).is_some_and(|a| a == "buttons") {
             buttons(&arguments[0], window, [l, t, r, b]);
+        }
+        if arguments.get(1).is_some_and(|a| a == "stash") {
+            stash(&arguments[0], window, other, [l, t, r, b]);
         }
         let mut program = start(&arguments[0], true);
 

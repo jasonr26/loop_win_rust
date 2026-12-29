@@ -15,7 +15,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::motion::{between, ease};
 use crate::shared::{self, lock};
-use crate::win;
+use crate::{stash, win};
 
 pub struct Job {
     pub window: WindowId,
@@ -30,7 +30,16 @@ pub struct Job {
     pub focus: bool,
 }
 
+/// Takes a window behind a screen edge, or out of there.
+pub struct Slide {
+    pub window: WindowId,
+    pub to: Rect,
+    /// Whether that hides it, so that it should also leave the way for other windows.
+    pub hides: bool,
+}
+
 enum Task {
+    Slide(Vec<Slide>),
     Place(Box<Job>),
     /// Gives a dragged window this size, under the pointer.
     Resize {
@@ -84,6 +93,7 @@ static TASKS: LazyLock<Mutex<Sender<Task>>> = LazyLock::new(|| {
                 match task {
                     Task::Place(job) if run(&job) => shared::count(job.action.direction),
                     Task::Place(_) => {}
+                    Task::Slide(slides) => slide_all(&slides),
                     Task::Resize { window, size, pointer } => resize(window as HWND, size, pointer),
                 }
                 UNFINISHED.fetch_sub(1, Ordering::AcqRel);
@@ -100,6 +110,15 @@ pub fn submit(job: Job) {
 /// Gives a window that is being dragged another size, and keeps it under the pointer.
 pub fn resize_dragged(window: HWND, size: (f64, f64), pointer: (f64, f64)) {
     send(Task::Resize { window: window as WindowId, size, pointer });
+}
+
+/// Moves several windows at the same time.
+pub fn slide(slides: Vec<Slide>) {
+    send(Task::Slide(slides));
+}
+
+pub fn is_idle() -> bool {
+    UNFINISHED.load(Ordering::Acquire) == 0
 }
 
 fn send(task: Task) {
@@ -128,6 +147,120 @@ pub fn focus(window: HWND) {
     }
 }
 
+/// Brings a window in front of the others, without the keyboard.
+pub fn raise(window: HWND) {
+    // SAFETY: a stale window handle only makes these calls fail
+    unsafe {
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+        let on_top = GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
+        // Windows ignores a plain request to go to the front from a program that isn't in use
+        for place in if on_top { &[HWND_TOPMOST][..] } else { &[HWND_TOPMOST, HWND_NOTOPMOST] } {
+            SetWindowPos(window, *place, 0, 0, 0, 0, flags);
+        }
+    }
+}
+
+/// Whether Windows lets LoopWin move a window. Tries it without a change.
+pub fn may_move(window: HWND) -> bool {
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+    // SAFETY: a stale window handle only makes this fail
+    unsafe {
+        SetLastError(0);
+        SetWindowPos(window, std::ptr::null_mut(), 0, 0, 0, 0, flags) != 0 || GetLastError() != ERROR_ACCESS_DENIED
+    }
+}
+
+fn slide_all(slides: &[Slide]) {
+    struct Moving {
+        window: HWND,
+        from: Rect,
+        to: Rect,
+        border: [i32; 4],
+    }
+    let settings = shared::settings();
+    let mut moving = Vec::new();
+    // SAFETY: a stale window handle only makes these calls fail
+    unsafe {
+        for s in slides {
+            let window = s.window as HWND;
+            if IsWindow(window) == 0 || IsHungAppWindow(window) != 0 || IsIconic(window) != 0 {
+                continue;
+            }
+            if IsZoomed(window) != 0 {
+                // Without switching to it, which would slide it out again
+                restore_at(window, win::placement(window).frame, SW_SHOWNOACTIVATE);
+            }
+            let from = win::from_rect(win::visible_rect(window));
+            let scale = |screen: Option<Screen>| screen.map(|s| s.scale);
+            if settings.glide && scale(win::screen_of(window)) == scale(win::screen_showing(&s.to)) {
+                moving.push(Moving { window, from, to: s.to, border: win::invisible_border(window) });
+            }
+        }
+    }
+    let mut clock = Clock::new(settings.animation.glide());
+    while !moving.is_empty()
+        && let Some(t) = clock.next_frame()
+    {
+        // Someone took hold of it
+        moving.retain(|m| !is_held(m.window) && set_outer(m.window, between(&m.from, &m.to, t), m.border));
+        if clock.last.elapsed() > SLOW {
+            break;
+        }
+    }
+    for s in slides {
+        let window = s.window as HWND;
+        // SAFETY: safe with any value
+        if is_held(window) || unsafe { IsHungAppWindow(window) } != 0 {
+            continue;
+        }
+        place(window, s.to, &s.to);
+        // SAFETY: a stale window handle only makes these calls fail
+        unsafe {
+            // Going to the back would end that it is always on top
+            if s.hides && GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST == 0 {
+                let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+                SetWindowPos(window, HWND_BOTTOM, 0, 0, 0, 0, flags);
+            }
+        }
+    }
+}
+
+/// Puts a window somewhere at once, without waiting for an app that hangs. One that is minimized stays so.
+pub fn put_back(window: HWND, to: Placement) {
+    // SAFETY: a stale window handle only makes these calls fail, and `p` outlives them
+    unsafe {
+        let hangs = IsHungAppWindow(window) != 0;
+        let (minimized, visible) = (IsIconic(window) != 0, IsWindowVisible(window) != 0);
+        if minimized || !visible || to.maximized {
+            let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+            if GetWindowPlacement(window, &mut p) == 0 {
+                return;
+            }
+            p.rcNormalPosition = relative_to_work_area(&to.frame);
+            p.flags = if hangs { WPF_ASYNCWINDOWPLACEMENT } else { 0 };
+            if minimized && to.maximized {
+                p.flags |= WPF_RESTORETOMAXIMIZED;
+            }
+            p.showCmd = match (visible, minimized) {
+                (false, _) => SW_HIDE,
+                (_, true) => SW_SHOWMINNOACTIVE,
+                _ => SW_SHOWMAXIMIZED,
+            } as u32;
+            if SetWindowPlacement(window, &p) == 0 {
+                ShowWindowAsync(window, p.showCmd as i32);
+            }
+        } else if hangs {
+            let [left, top, right, bottom] = win::invisible_border(window);
+            let (x, y) = (to.frame.x as i32 - left, to.frame.y as i32 - top);
+            let (w, h) = (to.frame.w as i32 + left + right, to.frame.h as i32 + top + bottom);
+            let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS;
+            SetWindowPos(window, std::ptr::null_mut(), x, y, w, h, flags);
+        } else {
+            place(window, to.frame, &to.frame);
+        }
+    }
+}
+
 /// Returns whether it worked.
 fn run(job: &Job) -> bool {
     let window = job.window as HWND;
@@ -146,7 +279,7 @@ fn run(job: &Job) -> bool {
                 return true;
             }
             MinimizeOthers => {
-                for other in win::ordinary_windows().into_iter().filter(|&w| w != window) {
+                for other in win::ordinary_windows().into_iter().filter(|&w| w != window && !stash::contains(w)) {
                     ShowWindowAsync(other, SW_MINIMIZE);
                 }
                 return true;
@@ -228,7 +361,7 @@ fn glide(window: HWND, to: Rect, job: &Job) -> Option<Rect> {
 }
 
 /// Whether a person is dragging the window right now.
-fn is_held(window: HWND) -> bool {
+pub fn is_held(window: HWND) -> bool {
     let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
     // SAFETY: `info` outlives the call, and a stale handle only makes it fail
     unsafe {
@@ -322,7 +455,7 @@ fn place(window: HWND, frame: Rect, bounds: &Rect) -> bool {
     // SAFETY: a stale window handle only makes these calls fail
     unsafe {
         if IsZoomed(window) != 0 || IsIconic(window) != 0 {
-            restore_at(window, frame);
+            restore_at(window, frame, SW_RESTORE);
         }
         // Moving to a screen with another scale makes the app resize itself, so check and correct once
         for _ in 0..2 {
@@ -353,12 +486,22 @@ fn set_outer(window: HWND, frame: Rect, [left, top, right, bottom]: [i32; 4]) ->
     }
 }
 
-/// Un-maximizes straight into place, instead of flashing at the old size first.
-fn restore_at(window: HWND, frame: Rect) {
+/// What Windows wants for the usual place of a window.
+fn relative_to_work_area(frame: &Rect) -> RECT {
     let (dx, dy) = win::screens()
         .iter()
-        .find(|s| s.bounds.intersects(&frame))
+        .find(|s| s.bounds.intersects(frame))
         .map_or((0.0, 0.0), |s| (s.work_area.x - s.bounds.x, s.work_area.y - s.bounds.y));
+    RECT {
+        left: (frame.x - dx) as i32,
+        top: (frame.y - dy) as i32,
+        right: (frame.right() - dx) as i32,
+        bottom: (frame.bottom() - dy) as i32,
+    }
+}
+
+/// Un-maximizes straight into place, instead of flashing at the old size first.
+fn restore_at(window: HWND, frame: Rect, how: SHOW_WINDOW_CMD) {
     let mut p = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
     // SAFETY: `p` outlives the calls
     unsafe {
@@ -366,15 +509,10 @@ fn restore_at(window: HWND, frame: Rect) {
             return;
         }
         p.flags = 0;
-        p.showCmd = SW_RESTORE as u32;
-        p.rcNormalPosition = RECT {
-            left: (frame.x - dx) as i32,
-            top: (frame.y - dy) as i32,
-            right: (frame.right() - dx) as i32,
-            bottom: (frame.bottom() - dy) as i32,
-        };
+        p.showCmd = how as u32;
+        p.rcNormalPosition = relative_to_work_area(&frame);
         if SetWindowPlacement(window, &p) == 0 {
-            ShowWindow(window, SW_RESTORE);
+            ShowWindow(window, how);
         }
     }
 }

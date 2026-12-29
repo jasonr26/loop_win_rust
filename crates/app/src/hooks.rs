@@ -21,7 +21,7 @@ use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
-use crate::shared::{self, WM_DRAG_END, WM_DRAG_START, WM_INPUT_EVENTS, lock};
+use crate::shared::{self, WM_DRAG_END, WM_DRAG_START, WM_INPUT_EVENTS, WM_SWITCHED, lock};
 use crate::{hid, win};
 
 const WM_UPDATE_HOOKS: u32 = WM_APP + 1;
@@ -224,7 +224,9 @@ fn run() {
             shared::notify("Windows didn't let LoopWin listen to the keyboard. Try starting it again.");
         }
         let (first, last) = (EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND);
-        SetWinEventHook(first, last, std::ptr::null_mut(), Some(drag_hook), 0, 0, WINEVENT_OUTOFCONTEXT);
+        SetWinEventHook(first, last, std::ptr::null_mut(), Some(window_hook), 0, 0, WINEVENT_OUTOFCONTEXT);
+        let front = EVENT_SYSTEM_FOREGROUND;
+        SetWinEventHook(front, front, std::ptr::null_mut(), Some(window_hook), 0, 0, WINEVENT_OUTOFCONTEXT);
         let mut mouse: HHOOK = std::ptr::null_mut();
         let mut timer = 0;
         loop {
@@ -262,9 +264,13 @@ fn run() {
     }
 }
 
-unsafe extern "system" fn drag_hook(_: HWINEVENTHOOK, event: u32, window: HWND, object: i32, _: i32, _: u32, _: u32) {
+unsafe extern "system" fn window_hook(_: HWINEVENTHOOK, event: u32, window: HWND, object: i32, _: i32, _: u32, _: u32) {
     if object == OBJID_WINDOW {
-        let message = if event == EVENT_SYSTEM_MOVESIZESTART { WM_DRAG_START } else { WM_DRAG_END };
+        let message = match event {
+            EVENT_SYSTEM_MOVESIZESTART => WM_DRAG_START,
+            EVENT_SYSTEM_MOVESIZEEND => WM_DRAG_END,
+            _ => WM_SWITCHED,
+        };
         shared::post_about(message, window as isize);
     }
 }
