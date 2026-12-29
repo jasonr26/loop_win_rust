@@ -46,6 +46,8 @@ const SLOW: Duration = Duration::from_millis(80);
 const LONGEST_STEP: f64 = 0.03;
 /// Starts gently. The curves of the preview cover half of the way in the first few frames, which looks like a jump.
 const GLIDE: [f64; 4] = [0.4, 0.0, 0.2, 1.0];
+/// How much of the window stays beyond the pointer when a drag makes it smaller, at 100% scale.
+const GRIP: f64 = 60.0;
 
 /// Counts the frames of an animation.
 struct Clock {
@@ -271,45 +273,47 @@ fn resize(window: HWND, size: (f64, f64), pointer: (f64, f64)) {
     }
     let border = win::invisible_border(window);
     let settings = shared::settings();
-    if settings.glide && (now.w, now.h) != (wanted.w, wanted.h) {
-        let grip = Grip {
-            across: (wanted.x != now.x).then_some((pointer.0 - now.x) / now.w),
-            down: (wanted.y != now.y).then_some((pointer.1 - now.y) / now.h),
-        };
-        let mut clock = Clock::new(settings.animation.glide());
-        while let Some(t) = clock.next_frame()
-            && win::is_drag_button_held()
-        {
-            let size = between(&now, &wanted, t);
-            if !grip.resize(window, (size.w, size.h), border) || clock.last.elapsed() > SLOW {
+    let duration = if settings.glide { settings.animation.glide() } else { 0.0 };
+    let mut clock = Clock::new(duration);
+    if win::is_drag_button_held() {
+        // Windows keeps putting the window where the pointer took hold of it, so a place set here would make it jump
+        // back and forth. Only its size changes, and it stays big enough to reach the pointer.
+        let room = GRIP * win::screen_of(window).map_or(1.0, |s| s.scale);
+        let wanted = drag::size_while_dragged(now, size, pointer, room);
+        while let Some(t) = clock.next_frame() {
+            let step = |from: f64, to: f64| from + (to - from) * t;
+            // Letting go leads to another call, for the rest of the way
+            if !win::is_drag_button_held() {
+                return;
+            }
+            if !set_size(window, (step(now.w, wanted.0), step(now.h, wanted.1)), border) || clock.last.elapsed() > SLOW
+            {
                 break;
             }
         }
-        grip.resize(window, size, border);
+        if win::is_drag_button_held() {
+            set_size(window, wanted, border);
+        }
         return;
+    }
+    // It was let go, so nobody else moves it now
+    while let Some(t) = clock.next_frame() {
+        if win::is_drag_button_held() && is_held(window) {
+            return;
+        }
+        if !set_outer(window, between(&now, &wanted, t), border) || clock.last.elapsed() > SLOW {
+            break;
+        }
     }
     set_outer(window, wanted, border);
 }
 
-/// What stays under the pointer while a window changes its size, as shares of it. `None` where its edge stays instead.
-struct Grip {
-    across: Option<f64>,
-    down: Option<f64>,
-}
-
-impl Grip {
-    /// Only the size is set where possible, since the window moves with the pointer at the same time.
-    fn resize(&self, window: HWND, (w, h): (f64, f64), [left, top, right, bottom]: [i32; 4]) -> bool {
-        let (cx, cy) = win::cursor_position();
-        let now = win::window_rect(window);
-        let x = self.across.map_or(now.left, |share| (cx as f64 - share * w).round() as i32 - left);
-        let y = self.down.map_or(now.top, |share| (cy as f64 - share * h).round() as i32 - top);
-        let stays = if self.across.is_none() && self.down.is_none() { SWP_NOMOVE } else { 0 };
-        let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | stays;
-        let (w, h) = (w.round() as i32 + left + right, h.round() as i32 + top + bottom);
-        // SAFETY: a stale window handle only makes this fail
-        unsafe { SetWindowPos(window, std::ptr::null_mut(), x, y, w, h, flags) != 0 }
-    }
+/// Changes the size of the visible part of a window, and leaves its place alone.
+fn set_size(window: HWND, (w, h): (f64, f64), [left, top, right, bottom]: [i32; 4]) -> bool {
+    let flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+    let (w, h) = (w.round() as i32 + left + right, h.round() as i32 + top + bottom);
+    // SAFETY: a stale window handle only makes this fail
+    unsafe { SetWindowPos(window, std::ptr::null_mut(), 0, 0, w, h, flags) != 0 }
 }
 
 fn can_maximize(window: HWND) -> bool {

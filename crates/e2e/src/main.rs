@@ -625,6 +625,35 @@ mod windows {
             now[0] < 500 && 500 < now[2] && now[1] < 300 && 300 < now[1] + 40,
             format!(": {now:?}"),
         );
+
+        // Taken near its right end, where the old width doesn't reach
+        put_home(window);
+        move_to(600, 450);
+        tap(F13);
+        move_to(520, 450);
+        click();
+        wait(600);
+        let from = edges(window);
+        let grip = (from[2] - 140, from[1] + 12);
+        move_to(grip.0, grip.1);
+        mouse(MOUSEEVENTF_LEFTDOWN, 0);
+        let seen = watch(window, || {
+            for i in 1..=60 {
+                move_to(grip.0 + 4 * i, grip.1 + 2 * i);
+                wait(8);
+            }
+        });
+        let steady = seen.windows(2).all(|s| s[1][0] >= s[0][0] - 1 && s[1][1] >= s[0][1] - 1);
+        c.check("it doesn't jump back and forth meanwhile", seen.len() > 5 && steady, format!(": {seen:?}"));
+        let (x, y) = (grip.0 + 240, grip.1 + 120);
+        drop_at(x, y);
+        wait(600);
+        let now = edges(window);
+        c.check(
+            "taken at its right end, it has its old size once let go",
+            size(now) == size(home) && now[0] < x && x < now[2] && now[1] < y && y < now[1] + 40,
+            format!(": {now:?}"),
+        );
         c.check("away from the edges there is no preview", overlays() == 0, format!(": {} overlays", overlays()));
 
         put_home(window);
