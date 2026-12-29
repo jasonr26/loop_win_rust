@@ -9,7 +9,7 @@ Each release takes its notes from here. Lines aren't wrapped, because GitHub wou
 - **Settings for it** are under **Behavior**: how wide the strip is, and whether LoopWin switches to a window that slides out. The keys are on the **Keyboard** page, and any side of the menu can stash too.
 - **Guide.** A new page in the settings shows how to use LoopWin, with a small moving picture for each part: the menu, the keys, Stash, shortcuts and snapping by dragging. It opens by itself when you use LoopWin for the first time.
 - **Fixed:** a snapped window flickered between two sizes while you dragged it away. It now glides to its original size once, right under the pointer, and keeps it.
-- **Smoother settings.** The moving pictures in the settings pause while you move windows, and the settings window itself glides better.
+- **Smoother settings.** The moving pictures in the settings pause while windows move, so that they don't slow the other animations down.
 
 ## 0.7.0
 
