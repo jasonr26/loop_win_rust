@@ -188,8 +188,8 @@ pub enum Page {
 }
 
 const PAGES: [(&str, &[(Page, &str)]); 3] = [
-    ("Look", &[(Page::Colors, "Colors"), (Page::Menu, "Radial menu"), (Page::Preview, "Preview")]),
     ("Settings", &[(Page::Trigger, "Trigger"), (Page::Keys, "Keyboard"), (Page::Behavior, "Behavior")]),
+    ("Look", &[(Page::Colors, "Colors"), (Page::Menu, "Radial menu"), (Page::Preview, "Preview")]),
     ("LoopWin", &[(Page::About, "About")]),
 ];
 
@@ -341,7 +341,7 @@ impl App {
             line(ui);
             target_picker(ui, "hold target", &mut self.settings.hold_target);
             line(ui);
-            slider(ui, "Wait before showing", &mut self.settings.hold_menu_delay_ms, 0..=600, " ms");
+            slider(ui, "Delay before the menu shows", &mut self.settings.hold_menu_delay_ms, 0..=600, " ms");
         });
 
         if let Some(problem) = &self.problem {
@@ -497,6 +497,14 @@ impl App {
     }
 
     fn keys_page(&mut self, ui: &mut Ui) {
+        let s = &mut self.settings;
+        section(ui, "General", "");
+        card(ui, |ui| {
+            toggle(ui, "Hold Shift to go through the sizes backwards", &mut s.shift_reverses_cycles);
+            line(ui);
+            slider(ui, "Step to move or resize", &mut s.step_size, 5.0..=200.0, " px");
+        });
+
         section(ui, "Shortcuts", "Keys that work while the menu is open. Click a row to change it.");
         let mut remove = None;
         card(ui, |ui| {
@@ -625,16 +633,16 @@ impl App {
             {
                 self.starts_with_windows = startup::is_enabled();
             }
-            let s = &mut self.settings;
-            for (text, value) in [
-                ("Place windows on the pointer's screen", &mut s.move_to_pointer_screen),
-                ("Bring the window to the front", &mut s.focus_after_move),
-                ("Always start cycles at the first size", &mut s.restart_cycles),
-                ("Hold Shift to go through cycles backwards", &mut s.shift_reverses_cycles),
-            ] {
-                line(ui);
-                toggle(ui, text, value);
-            }
+        });
+
+        let s = &mut self.settings;
+        section(ui, "Placing windows", "");
+        card(ui, |ui| {
+            toggle(ui, "Place windows on the pointer's screen", &mut s.move_to_pointer_screen);
+            line(ui);
+            toggle(ui, "Bring the window to the front", &mut s.focus_after_move);
+            line(ui);
+            toggle(ui, "Always start with the first size", &mut s.restart_cycles);
         });
 
         self.animation(ui);
@@ -646,8 +654,6 @@ impl App {
             slider(ui, "Between windows", &mut s.window_gap, 0.0..=60.0, " px");
             line(ui);
             slider(ui, "At the screen edges", &mut s.screen_gap, 0.0..=60.0, " px");
-            line(ui);
-            slider(ui, "Step to move or resize", &mut s.step_size, 5.0..=200.0, " px");
         });
 
         section(ui, "Leave these apps alone", "");
@@ -1229,7 +1235,9 @@ fn slider<N: egui::emath::Numeric>(
 
 fn slide<N: egui::emath::Numeric>(ui: &mut Ui, label: &str, value: &mut N, range: std::ops::RangeInclusive<N>) -> bool {
     const KNOB: egui::Vec2 = vec2(20.0, 20.0);
-    let (area, mut response) = ui.allocate_exact_size(vec2(150.0, 30.0), egui::Sense::click_and_drag());
+    // A long label needs some room beside it
+    let width = (ui.available_width() - 14.0).clamp(90.0, 150.0);
+    let (area, mut response) = ui.allocate_exact_size(vec2(width, 30.0), egui::Sense::click_and_drag());
     let (low, high) = (range.start().to_f64(), range.end().to_f64());
     let way = area.shrink2(vec2(KNOB.x / 2.0, 0.0));
     let before = value.to_f64();

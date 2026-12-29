@@ -290,7 +290,7 @@ mod windows {
         std::fs::write(folder.join("LoopWin").join("settings.json"), settings).unwrap();
         let _ = std::fs::remove_file(folder.join("LoopWin").join("usage.json"));
         let child = Command::new(program).arg("--background").env("APPDATA", folder).spawn().expect("could not start");
-        wait(1200);
+        wait(2500);
         child
     }
 
