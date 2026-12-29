@@ -72,6 +72,20 @@ mod windows {
         on != 0
     }
 
+    /// "Show window contents while dragging". Without it, a window only moves once it is let go.
+    fn shows_dragged_windows() -> bool {
+        let mut on = 0i32;
+        // SAFETY: the pointer outlives the call
+        unsafe { SystemParametersInfoW(SPI_GETDRAGFULLWINDOWS, 0, (&raw mut on).cast(), 0) };
+        on != 0
+    }
+
+    /// Only until the person signs out.
+    fn show_dragged_windows(on: bool) {
+        // SAFETY: this one takes no pointer
+        unsafe { SystemParametersInfoW(SPI_SETDRAGFULLWINDOWS, on as u32, std::ptr::null_mut(), 0) };
+    }
+
     fn announce(window: HWND, event: u32) {
         // SAFETY: always safe to call
         unsafe { NotifyWinEvent(event, window, OBJID_WINDOW, 0) };
@@ -589,6 +603,11 @@ mod windows {
         let between = seen.iter().all(|s| s[0] <= home[0] && s[2] <= home[2] && s[3] >= home[3]);
         c.check("and passes the places in between", seen.len() > 5 && between, format!(": {seen:?}"));
 
+        // It is off on the computers of GitHub
+        let showed = shows_dragged_windows();
+        println!("       Windows {} the contents of dragged windows", if showed { "shows" } else { "didn't show" });
+        show_dragged_windows(true);
+
         // The drag starts in the left quarter of the title bar, so the old width still reaches the pointer
         drag(window, 500, 300);
         wait(400);
@@ -654,6 +673,7 @@ mod windows {
         wait(300);
         let now = edges(window);
         c.check("and only resizes", now[0] == home[0] && now[2] > home[2], format!(": {now:?}"));
+        show_dragged_windows(showed);
 
         if !is_wine() {
             let title = wide("LoopWinMain");
