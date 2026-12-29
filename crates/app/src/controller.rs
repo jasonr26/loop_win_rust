@@ -25,8 +25,8 @@ use crate::mover::{self, Job};
 use crate::overlay::Overlay;
 use crate::paint::Icon;
 use crate::shared::{
-    self, MENU_OPEN, PAUSED, WM_DRAG_END, WM_DRAG_START, WM_INPUT_EVENTS, WM_NOTICE, WM_OPEN_SETTINGS, WM_QUIT_APP,
-    WM_REFRESH, WM_SWITCHED, WM_TRAY,
+    self, BUSY, MENU_OPEN, PAUSED, WM_DRAG_END, WM_DRAG_START, WM_INPUT_EVENTS, WM_NOTICE, WM_OPEN_SETTINGS,
+    WM_QUIT_APP, WM_REFRESH, WM_SWITCHED, WM_TRAY,
 };
 use crate::stash::{self, Keeper};
 use crate::tray::{Choice, Tray};
@@ -168,6 +168,19 @@ struct Dragged {
     snap: Option<Session>,
     /// When the button turned out to be up, though Windows didn't say that the drag is over.
     released: Option<Instant>,
+    /// The invisible border around it, measured while it stood still.
+    border: [i32; 4],
+    handover: Handover,
+}
+
+/// Giving the old size back ends the drag of Windows and starts another, see [`mover::resize_dragged`].
+#[derive(Clone, Copy, PartialEq)]
+enum Handover {
+    None,
+    /// The end of the first drag is still to come.
+    Asked,
+    /// Now the start of the second one is.
+    Between,
 }
 
 struct App {
@@ -204,6 +217,8 @@ impl App {
             self.is_dragging &= win::is_any_button_held();
             self.stash.tick(self.open.is_some() || self.is_dragging);
 
+            let busy = self.open.is_some() || self.is_dragging || self.overlay.is_animating();
+            BUSY.store(busy, Ordering::Relaxed);
             if self.overlay.is_animating() {
                 self.overlay.tick();
                 win::wait_for_next_frame();
@@ -472,6 +487,13 @@ impl App {
     }
 
     fn drag_started(&mut self, window: HWND) {
+        if let Some(d) = &mut self.drag
+            && d.window == window
+            && d.handover != Handover::None
+        {
+            d.handover = Handover::None;
+            return;
+        }
         let settings = shared::settings();
         let wanted = settings.drag_to_snap || settings.restore_on_drag;
         if !wanted || self.open.is_some() || PAUSED.load(Ordering::Relaxed) || !win::is_ordinary(window) {
@@ -489,6 +511,8 @@ impl App {
             edge: None,
             snap: None,
             released: None,
+            border: win::invisible_border(window),
+            handover: Handover::None,
         });
     }
 
@@ -513,6 +537,11 @@ impl App {
         }
         if held {
             d.released = None;
+        } else if d.handover == Handover::Between {
+            // Let go between the two drags, so nothing else says so
+            let window = d.window;
+            self.drag_ended(window);
+            return;
         } else if d.released.get_or_insert_with(Instant::now).elapsed() > Duration::from_secs(1) {
             self.drop_drag();
             return;
@@ -552,6 +581,14 @@ impl App {
     }
 
     fn drag_ended(&mut self, window: HWND) {
+        if let Some(d) = &mut self.drag
+            && d.window == window
+            && d.handover == Handover::Asked
+            && win::is_drag_button_held()
+        {
+            d.handover = Handover::Between;
+            return;
+        }
         let Some(mut d) = self.drag.take_if(|d| d.window == window) else { return };
         if d.snap.is_some() {
             self.overlay.hide();
@@ -569,7 +606,7 @@ impl App {
             let snap = d.snap.as_ref().unwrap();
             mover::submit(Job {
                 window: window as isize,
-                before: d.drag.before(d.old_size.is_some(), win::invisible_border(window)),
+                before: d.drag.before(d.old_size.is_some(), d.border),
                 action: action.clone(),
                 frame: Some(*frame),
                 screen: snap.screen.clone(),
@@ -580,8 +617,8 @@ impl App {
         } else if let Some((size, scale)) = d.old_size
             && win::screen_of(window).is_some_and(|s| s.scale == scale)
         {
-            // Windows may have kept to its own idea of the size or the place while it was dragged
-            mover::resize_dragged(window, size, pointer());
+            // Some apps don't let go of a drag early
+            mover::resize_dragged(window, size, d.border);
         }
     }
 
@@ -616,7 +653,8 @@ impl Dragged {
         let scale = win::screen_at(x as i32, y as i32).map_or(1.0, |s| screen.scale / s.scale);
         let size = (before.w * scale, before.h * scale);
         self.old_size = Some((size, screen.scale));
-        mover::resize_dragged(self.window, size, pointer());
+        self.handover = Handover::Asked;
+        mover::resize_dragged(self.window, size, self.border);
     }
 
     /// Works out what letting go here does. Returns whether that changed.

@@ -8,7 +8,8 @@ Each release takes its notes from here. Lines aren't wrapped, because GitHub wou
 - **Hidden windows never get lost.** All of them come back when you quit LoopWin, when it crashes, and when the screen they are on is unplugged. **Bring back stashed windows** in the menu of the icon next to the clock does it at any time.
 - **Settings for it** are under **Behavior**: how wide the strip is, and whether LoopWin switches to a window that slides out. The keys are on the **Keyboard** page, and any side of the menu can stash too.
 - **Guide.** A new page in the settings shows how to use LoopWin, with a small moving picture for each part: the menu, the keys, Stash, shortcuts and snapping by dragging. It opens by itself when you use LoopWin for the first time.
-- **Fixed:** a snapped window could jump back and forth while you dragged it away and it went back to its original size.
+- **Fixed:** a snapped window flickered between two sizes while you dragged it away. It now glides to its original size once, right under the pointer, and keeps it.
+- **Smoother settings.** The moving pictures in the settings pause while you move windows, and the settings window itself glides better.
 
 ## 0.7.0
 

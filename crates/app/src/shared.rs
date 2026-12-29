@@ -35,6 +35,8 @@ static MAIN_WINDOW: AtomicIsize = AtomicIsize::new(0);
 static UNSAVED: AtomicBool = AtomicBool::new(false);
 pub static PAUSED: AtomicBool = AtomicBool::new(false);
 pub static MENU_OPEN: AtomicBool = AtomicBool::new(false);
+/// The menu is on the screen, or a window is being dragged.
+pub static BUSY: AtomicBool = AtomicBool::new(false);
 
 /// A short message from the tray icon.
 pub struct Notice {
@@ -87,6 +89,11 @@ pub fn apply_settings(new: Settings) {
 pub fn share_snapping() {
     let s = settings();
     crate::win::pause_windows_snapping(s.drag_to_snap && !s.windows_snaps_too && !PAUSED.load(Ordering::Relaxed));
+}
+
+/// Whether something moves that a person looks at, so that the pictures in the settings should leave the way for it.
+pub fn is_busy() -> bool {
+    BUSY.load(Ordering::Relaxed) || !crate::mover::is_idle()
 }
 
 /// Whether LoopWin never ran here before. The first call also makes sure that it is no longer so.

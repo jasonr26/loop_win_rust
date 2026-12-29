@@ -90,6 +90,8 @@ fn run() {
             builder.with_any_thread(true);
         })),
         centered: true,
+        // Waiting for the screen here would hold up this window several times for each step when it is moved or resized
+        glow_options: eframe::egui_glow::GlowConfiguration { vsync: false, ..Default::default() },
         ..Default::default()
     };
     let result = eframe::run_native(
@@ -260,6 +262,7 @@ impl Slot {
 
 struct App {
     page: Page,
+    guide: guide::Time,
     settings: Settings,
     restored: Option<Restored>,
     recording: Option<Slot>,
@@ -285,6 +288,7 @@ impl App {
         // Its colors are shown even when others are in use
         accent::look_at_wallpaper();
         Self {
+            guide: guide::Time::default(),
             page: if shared::is_first_start() { Page::Guide } else { Page::Trigger },
             settings: (*shared::settings()).clone(),
             restored: None,
@@ -949,6 +953,7 @@ impl App {
     fn guide_page(&mut self, ui: &mut Ui) {
         let s = self.settings.clone();
         let accent = accent::paint(&s);
+        let time = self.guide.go_on(ui);
         let key_for = |direction| {
             let found = s.keybinds.iter().find(|k| k.action.direction == direction && !k.keys.is_empty());
             found.map(|k| k.keys.as_str())
@@ -958,7 +963,7 @@ impl App {
         let topic = |ui: &mut Ui, topic: Topic, title: &str, text: &mut dyn FnMut(&mut Ui)| {
             ui.horizontal_top(|ui| {
                 let width = (ui.available_width() * 0.44).clamp(150.0, 270.0).round();
-                guide::picture(ui, topic, width, accent, hold, stash);
+                guide::picture(ui, topic, time, width, accent, hold, stash);
                 ui.add_space(8.0);
                 ui.vertical(|ui| {
                     ui.label(heading(title, 15.0));

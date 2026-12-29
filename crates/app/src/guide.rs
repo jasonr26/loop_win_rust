@@ -4,8 +4,9 @@ use std::time::Duration;
 
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
-use crate::demo;
+use crate::demo::{self, PAUSE};
 use crate::paint::Paint;
+use crate::shared::is_busy;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Topic {
@@ -187,20 +188,34 @@ impl Topic {
     }
 }
 
-/// Shows the picture, as wide as asked for.
-pub fn picture(ui: &mut Ui, topic: Topic, width: f32, accent: Paint, hold: &str, stash: &str) {
+/// Counts the time of the pictures. They stand still behind other windows, and while a real window moves.
+#[derive(Default)]
+pub struct Time(f64);
+
+impl Time {
+    pub fn go_on(&mut self, ui: &Ui) -> f64 {
+        if ui.input(|i| i.viewport().focused != Some(false)) {
+            if is_busy() {
+                ui.ctx().request_repaint_after(PAUSE);
+            } else {
+                self.0 += f64::from(ui.input(|i| i.unstable_dt).min(0.05));
+                ui.ctx().request_repaint_after(Duration::from_millis(16));
+            }
+        }
+        self.0
+    }
+}
+
+/// Shows the picture as it is at a time, as wide as asked for.
+pub fn picture(ui: &mut Ui, topic: Topic, time: f64, width: f32, accent: Paint, hold: &str, stash: &str) {
     let (area, _) = ui.allocate_exact_size(vec2(width, (width * 0.625).round()), egui::Sense::hover());
     if !ui.is_rect_visible(area) {
         return;
     }
-    let t = (ui.input(|i| i.time) % f64::from(topic.length())) as f32;
+    let t = (time % f64::from(topic.length())) as f32;
     let dark = ui.visuals().dark_mode;
     let painter = ui.painter().with_clip_rect(area.intersect(ui.clip_rect()));
     paint(&painter, area, &topic.at(t, hold, stash), accent, dark);
-    // Not at all behind other windows
-    if ui.input(|i| i.viewport().focused != Some(false)) {
-        ui.ctx().request_repaint_after(Duration::from_millis(16));
-    }
 }
 
 fn paint(painter: &Painter, area: Rect, m: &Moment, accent: Paint, dark: bool) {

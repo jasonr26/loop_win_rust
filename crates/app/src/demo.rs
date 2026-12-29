@@ -13,6 +13,7 @@ use crate::accent;
 use crate::controller::look;
 use crate::motion::Motion;
 use crate::paint::{self, Backdrop, Canvas, Frosted, Paint, Panel, RING_CANVAS, Ring};
+use crate::shared;
 
 /// The order in which the demo goes through the slots.
 const ORDER: [usize; 9] = [6, 2, 0, 8, 1, 3, 4, 5, 7];
@@ -20,6 +21,8 @@ const WINDOW: isize = 1;
 /// One pixel in the blurred picture stands for this many points.
 const STEP: f64 = 4.0;
 const CORNER: f32 = 8.0;
+/// How often to look whether whatever is in the way of the pictures is over.
+pub const PAUSE: std::time::Duration = std::time::Duration::from_millis(100);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Stage {
@@ -230,7 +233,8 @@ impl Demo {
 
         // Only as often as needed, and not at all behind other windows
         if ui.input(|i| i.viewport().focused != Some(false)) {
-            ui.ctx().request_repaint_after(Duration::from_millis(if moving { 8 } else { 60 }));
+            let wait = if shared::is_busy() { PAUSE } else { Duration::from_millis(if moving { 16 } else { 60 }) };
+            ui.ctx().request_repaint_after(wait);
         }
     }
 

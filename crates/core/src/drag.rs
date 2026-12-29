@@ -88,11 +88,3 @@ pub fn with_size(now: Rect, (w, h): (f64, f64), (x, y): (f64, f64)) -> Rect {
     let top = if y < now.y + h { now.y } else { y - (y - now.y) / now.h * h };
     Rect::new(left, top, w, h)
 }
-
-/// The size a window can have while it is dragged. Its corner stays where it is, so the size has to reach the pointer.
-///
-/// `room` is how much is left beyond the pointer, unless there was less.
-pub fn size_while_dragged(now: Rect, (w, h): (f64, f64), (x, y): (f64, f64), room: f64) -> (f64, f64) {
-    let reaching = |wanted: f64, now: f64, grip: f64| wanted.max((grip + room).min(now));
-    (reaching(w, now.w, x - now.x), reaching(h, now.h, y - now.y))
-}

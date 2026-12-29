@@ -41,11 +41,11 @@ pub struct Slide {
 enum Task {
     Slide(Vec<Slide>),
     Place(Box<Job>),
-    /// Gives a dragged window this size, under the pointer.
+    /// Gives a dragged window this size, under the pointer. The border is the invisible one around it.
     Resize {
         window: WindowId,
         size: (f64, f64),
-        pointer: (f64, f64),
+        border: [i32; 4],
     },
 }
 
@@ -55,8 +55,6 @@ const SLOW: Duration = Duration::from_millis(80);
 const LONGEST_STEP: f64 = 0.03;
 /// Starts gently. The curves of the preview cover half of the way in the first few frames, which looks like a jump.
 const GLIDE: [f64; 4] = [0.4, 0.0, 0.2, 1.0];
-/// How much of the window stays beyond the pointer when a drag makes it smaller, at 100% scale.
-const GRIP: f64 = 60.0;
 
 /// Counts the frames of an animation.
 struct Clock {
@@ -96,7 +94,7 @@ static TASKS: LazyLock<Mutex<Sender<Task>>> = LazyLock::new(|| {
                     Task::Place(job) if run(&job) => shared::count(job.action.direction),
                     Task::Place(_) => {}
                     Task::Slide(slides) => slide_all(&slides),
-                    Task::Resize { window, size, pointer } => resize(window as HWND, size, pointer),
+                    Task::Resize { window, size, border } => resize(window as HWND, size, border),
                 }
                 UNFINISHED.fetch_sub(1, Ordering::AcqRel);
             }
@@ -110,8 +108,8 @@ pub fn submit(job: Job) {
 }
 
 /// Gives a window that is being dragged another size, and keeps it under the pointer.
-pub fn resize_dragged(window: HWND, size: (f64, f64), pointer: (f64, f64)) {
-    send(Task::Resize { window: window as WindowId, size, pointer });
+pub fn resize_dragged(window: HWND, size: (f64, f64), border: [i32; 4]) {
+    send(Task::Resize { window: window as WindowId, size, border });
 }
 
 /// Moves several windows at the same time.
@@ -394,59 +392,103 @@ fn at_least_smallest_size(window: HWND, to: Rect, bounds: &Rect, [left, top, rig
     Rect { w: to.w.max(w), h: to.h.max(h), ..to }.push_inside(bounds)
 }
 
-fn resize(window: HWND, size: (f64, f64), pointer: (f64, f64)) {
+/// Gives a window that was snapped its old size back, under the pointer.
+///
+/// While Windows drags a window, it sets its own place and its own size with every move of the mouse. Whatever is set
+/// from outside flips back at once. So this ends that drag, moves the window itself for a moment, and then lets
+/// Windows take hold of it again, now with the new size.
+fn resize(window: HWND, size: (f64, f64), border: [i32; 4]) {
     // SAFETY: safe with any value
     if unsafe { IsHungAppWindow(window) } != 0 {
         return;
     }
-    let now = win::from_rect(win::visible_rect(window));
-    let wanted = drag::with_size(now, size, pointer);
-    if wanted.is_close_to(&now, 1.0) {
+    let dragged = win::is_drag_button_held() && is_held(window);
+    if dragged && !let_go(window) {
+        // The size comes back once the person lets go
         return;
     }
-    let border = win::invisible_border(window);
-    let settings = shared::settings();
-    let duration = if settings.glide { settings.animation.glide() } else { 0.0 };
-    let mut clock = Clock::new(duration);
-    if win::is_drag_button_held() {
-        // Windows keeps putting the window where the pointer took hold of it, so a place set here would make it jump
-        // back and forth. Only its size changes, and it stays big enough to reach the pointer.
-        let room = GRIP * win::screen_of(window).map_or(1.0, |s| s.scale);
-        let wanted = drag::size_while_dragged(now, size, pointer, room);
+    let start = grip();
+    let now = visible_part(window, border);
+    let wanted = drag::with_size(now, size, start);
+    if !wanted.is_close_to(&now, 1.0) {
+        let settings = shared::settings();
+        let mut clock = Clock::new(if settings.glide { settings.animation.glide() } else { 0.0 });
+        let mut pointer = start;
+        let mut held = dragged;
+        // Follows the pointer until the button goes up
+        let mut under_pointer = |frame: Rect| {
+            held = held && win::is_drag_button_held();
+            if held {
+                pointer = grip();
+            }
+            Rect { x: frame.x + pointer.0 - start.0, y: frame.y + pointer.1 - start.1, ..frame }
+        };
         while let Some(t) = clock.next_frame() {
-            let step = |from: f64, to: f64| from + (to - from) * t;
-            // Letting go leads to another call, for the rest of the way
-            if !win::is_drag_button_held() {
+            if !dragged && is_held(window) {
                 return;
             }
-            if !set_size(window, (step(now.w, wanted.0), step(now.h, wanted.1)), border) || clock.last.elapsed() > SLOW
-            {
+            if !set_outer(window, under_pointer(between(&now, &wanted, t)), border) || clock.last.elapsed() > SLOW {
                 break;
             }
         }
-        if win::is_drag_button_held() {
-            set_size(window, wanted, border);
-        }
-        return;
+        set_outer(window, under_pointer(wanted), border);
     }
-    // It was let go, so nobody else moves it now
-    while let Some(t) = clock.next_frame() {
-        if win::is_drag_button_held() && is_held(window) {
-            return;
-        }
-        if !set_outer(window, between(&now, &wanted, t), border) || clock.last.elapsed() > SLOW {
-            break;
-        }
+    if dragged && win::is_drag_button_held() {
+        take_hold(window);
     }
-    set_outer(window, wanted, border);
 }
 
-/// Changes the size of the visible part of a window, and leaves its place alone.
-fn set_size(window: HWND, (w, h): (f64, f64), [left, top, right, bottom]: [i32; 4]) -> bool {
-    let flags = SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
-    let (w, h) = (w.round() as i32 + left + right, h.round() as i32 + top + bottom);
-    // SAFETY: a stale window handle only makes this fail
-    unsafe { SetWindowPos(window, std::ptr::null_mut(), 0, 0, w, h, flags) != 0 }
+fn grip() -> (f64, f64) {
+    let (x, y) = win::cursor_position();
+    (x as f64, y as f64)
+}
+
+/// The visible part of a window, from a border that was measured while it stood still.
+fn visible_part(window: HWND, [left, top, right, bottom]: [i32; 4]) -> Rect {
+    win::from_rect(win::window_rect(window)).inset(left as f64, top as f64, right as f64, bottom as f64)
+}
+
+/// Ends the drag that Windows does, though the button is still down. Returns whether that worked.
+fn let_go(window: HWND) -> bool {
+    const PATIENCE: Duration = Duration::from_millis(100);
+    let started = Instant::now();
+    let mut answer = 0;
+    // SAFETY: the pointer outlives the call
+    unsafe {
+        SendMessageTimeoutW(window, WM_CANCELMODE, 0, 0, SMTO_ABORTIFHUNG, PATIENCE.as_millis() as u32, &mut answer);
+    }
+    while is_held(window) {
+        if started.elapsed() > PATIENCE {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    true
+}
+
+/// Lets Windows drag the window again, from where the pointer is now.
+fn take_hold(window: HWND) {
+    let (x, y) = win::cursor_position();
+    let place = (y << 16) | (x & 0xFFFF);
+    // SAFETY: a stale window handle only makes these calls fail
+    unsafe {
+        PostMessageW(window, WM_NCLBUTTONDOWN, HTCAPTION as usize, place as LPARAM);
+        // If the button went up meanwhile, the window would stick to the pointer
+        let started = Instant::now();
+        while started.elapsed() < Duration::from_millis(60) {
+            std::thread::sleep(Duration::from_millis(3));
+            if !win::is_drag_button_held() {
+                std::thread::sleep(Duration::from_millis(30));
+                if is_held(window) && !win::is_drag_button_held() {
+                    PostMessageW(window, WM_CANCELMODE, 0, 0);
+                }
+                return;
+            }
+            if is_held(window) {
+                return;
+            }
+        }
+    }
 }
 
 fn can_maximize(window: HWND) -> bool {

@@ -1,5 +1,5 @@
 use loopwin_core::action::Direction::{self, *};
-use loopwin_core::drag::{Drag, edge_action, size_while_dragged, with_size};
+use loopwin_core::drag::{Drag, edge_action, with_size};
 use loopwin_core::geometry::{Rect, Screen};
 use loopwin_core::session::{History, Placement};
 use loopwin_core::settings::Settings;
@@ -85,18 +85,6 @@ fn the_old_size_comes_back_under_the_pointer() {
     assert_eq!(with_size(HALF.frame, size, (200.0, 10.0)), Rect::new(0.0, 0.0, 400.0, 300.0));
     // Past the old width, so it keeps its relative place
     assert_eq!(with_size(HALF.frame, size, (450.0, 10.0)), Rect::new(150.0, 0.0, 400.0, 300.0));
-}
-
-#[test]
-fn a_dragged_window_always_reaches_the_pointer() {
-    let size = (400.0, 300.0);
-    let at = |x| size_while_dragged(HALF.frame, size, (x, 10.0), 60.0);
-    assert_eq!(at(200.0), size);
-    assert_eq!(at(400.0), (460.0, 300.0));
-    // Taken at its very end
-    assert_eq!(at(HALF.frame.w - 5.0), (HALF.frame.w, 300.0));
-    // A window that gets bigger has no such trouble
-    assert_eq!(size_while_dragged(HALF.frame, (900.0, 700.0), (450.0, 10.0), 60.0), (900.0, 700.0));
 }
 
 #[test]
