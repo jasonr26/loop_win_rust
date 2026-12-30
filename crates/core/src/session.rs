@@ -65,7 +65,8 @@ impl History {
                 self.0.remove(&id);
             }
             // That is a place to wait, and the window then goes on from where it was
-            StashLeft | StashRight | StashBottom | Unstash | UnstashAll => {}
+            StashLeft | StashRight | StashBottom | UnstashAll => {}
+            Unstash if after.maximized == before.maximized && after.frame.is_close_to(&before.frame, 2.0) => {}
             Undo => {
                 let Some(r) = self.0.get_mut(&id) else { return };
                 r.actions.pop();
@@ -97,7 +98,7 @@ impl History {
             return None;
         }
         // Someone who changed the size step by step wants to keep it
-        let (action, _) = r.actions.iter().rev().find(|(a, _)| !a.direction.is_move())?;
+        let (action, _) = r.actions.iter().rev().find(|(a, _)| !a.direction.is_move() && a.direction != Unstash)?;
         let snapped = action.direction.snaps() && !now.maximized && !same_size(&r.initial.frame, &now.frame);
         snapped.then_some(r.initial.frame)
     }
@@ -157,6 +158,8 @@ pub struct Session {
     screens: Vec<Screen>,
     /// The screen that other actions go on with, while the chosen one stashes the window.
     before_stash: Option<Screen>,
+    /// Where the window goes if it is brought back, in case it is stashed.
+    unstash_to: Option<Placement>,
     /// What is stashed already and can be shown now.
     pub stash: Stash,
     /// Set if the chosen action shows or hides a stashed window, instead of doing something with `window`.
@@ -182,6 +185,7 @@ impl Session {
             frame: None,
             screens,
             before_stash: None,
+            unstash_to: None,
             stash: Stash::default(),
             again: None,
             adds: false,
@@ -311,6 +315,7 @@ impl Session {
         }
         // For a stashed window, that was the last thing done to it
         let is_stashed = self.window.as_ref().is_some_and(|w| w.stashed_from.is_some());
+        self.unstash_to = self.window.as_ref().and_then(|w| w.stashed_from);
         let comes_back = action.direction == Unstash && !settings.stash_returns_home;
         let action = if action.direction == Undo && is_stashed { &Unstash.into() } else { action };
         if let Some(screen) = self.before_stash.take() {
@@ -318,12 +323,8 @@ impl Session {
         }
         let stashed = self.window.as_ref().and_then(|w| self.stash.get(w.id));
         if let Some(w) = stashed.filter(|_| comes_back) {
-            // Like any other window that is snapped there
-            let half = w.edge.half().into();
+            self.unstash_to = Some(Placement { frame: w.at_edge(&self.screens), maximized: false });
             self.before_stash = Some(std::mem::replace(&mut self.screen, w.screen.clone()));
-            self.resolve(&half, settings, history);
-            self.action = Some(half);
-            return;
         }
         if let Some(edge) = Edge::of(action.direction) {
             // Stays on its own screen, wherever the pointer is
@@ -358,7 +359,7 @@ impl Session {
             base: self.base,
             undo: id.and_then(|id| history.previous(id)).map(|p| p.frame),
             initial: id.and_then(|id| history.initial(id)).map(|p| p.frame),
-            unstash: self.window.as_ref().and_then(|w| w.stashed_from).map(|p| p.frame),
+            unstash: self.unstash_to.map(|p| p.frame),
             others: self.window.as_ref().map_or(&[], |w| &w.others),
             step: settings.step_size * self.screen.scale,
             gap: settings.window_gap * self.screen.scale,
@@ -397,7 +398,7 @@ impl Session {
         match self.action.as_ref()?.direction {
             Undo => history.previous(id),
             InitialFrame => history.initial(id),
-            Unstash => self.window.as_ref()?.stashed_from,
+            Unstash => self.unstash_to,
             _ => None,
         }
     }

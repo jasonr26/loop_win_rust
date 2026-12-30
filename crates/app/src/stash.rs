@@ -10,7 +10,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::time::{Duration, Instant};
 
-use loopwin_core::action::Direction::Maximize;
+use loopwin_core::action::Direction::Unstash;
 use loopwin_core::geometry::{Rect, Screen};
 use loopwin_core::session::{Placement, WindowId};
 use loopwin_core::settings::Settings;
@@ -120,27 +120,15 @@ fn way_back(w: &Stashed, settings: &Settings, screens: &[Screen]) -> Placement {
     if settings.stash_returns_home {
         return w.before;
     }
-    let window = w.id as HWND;
-    let (screen, frame) = w.half(win::has_fixed_size(window), settings, screens);
-    // As the usual action does
-    if w.edge.half() == Maximize && frame == screen.work_area && mover::can_maximize(window) {
-        // It maximizes on the screen where its usual place is
-        let usual = w.before.frame;
-        let is_there = usual.intersection(&screen.work_area).area() * 2.0 > usual.area();
-        let usual = if is_there { usual } else { usual.centered_in(&screen.work_area).push_inside(&screen.work_area) };
-        return Placement { frame: usual, maximized: true };
-    }
-    Placement { frame, maximized: false }
+    Placement { frame: w.at_edge(screens), maximized: false }
 }
 
 /// Brings a window back that isn't stashed any more.
 fn bring_back(w: &Stashed, settings: &Settings, screens: &[Screen]) {
     let to = way_back(w, settings, screens);
     put_back(w.id as HWND, to, screens);
-    if !settings.stash_returns_home {
-        // So it gets its size back when it is dragged away
-        shared::history().add(w.id, w.before, &w.edge.half().into(), to);
-    }
+    // So that undo gives it its original place
+    shared::history().add(w.id, w.before, &Unstash.into(), to);
 }
 
 fn put_back(window: HWND, before: Placement, screens: &[Screen]) {
@@ -165,8 +153,8 @@ pub fn session_ends() {
 pub struct Keeper {
     file: File,
     guard: Option<Child>,
-    /// The settings that places depend on: the width of the strip, both gaps, and where windows come back to.
-    layout: (f64, f64, f64, bool),
+    /// The settings that places depend on: the width of the strip, and where windows come back to.
+    layout: (f64, bool),
     screens: Vec<Screen>,
     /// Other screens than before, which may still be changing.
     new_screens: Option<Vec<Screen>>,
@@ -434,7 +422,12 @@ impl Keeper {
                 away.push(w.id);
             } else {
                 let place = win::placement(window);
-                match with_stash(|s| s.check(w.id, &place, &self.screens, settings.stash_strip)) {
+                let drift = with_stash(|s| s.check(w.id, &place, &self.screens, settings.stash_strip));
+                if with_stash(|s| s.get(w.id).is_some_and(|now| now.shown != w.shown)) {
+                    // The file says where it comes back to
+                    self.save();
+                }
+                match drift {
                     Drift::None => {}
                     Drift::Correct => slide_to_places(&[w.id]),
                     Drift::Gone => {
@@ -497,8 +490,8 @@ impl Keeper {
     }
 }
 
-fn layout(s: &Settings) -> (f64, f64, f64, bool) {
-    (s.stash_strip, s.window_gap, s.screen_gap, s.stash_returns_home)
+fn layout(s: &Settings) -> (f64, bool) {
+    (s.stash_strip, s.stash_returns_home)
 }
 
 fn slide_to_places(ids: &[WindowId]) {

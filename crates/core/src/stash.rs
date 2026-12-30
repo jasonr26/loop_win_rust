@@ -8,10 +8,9 @@ use std::{fs, io};
 use serde::{Deserialize, Serialize};
 
 use crate::action::Direction::{self, *};
-use crate::frame;
 use crate::geometry::{Rect, Screen};
 use crate::session::{Placement, WindowId};
-use crate::settings::{self, Settings};
+use crate::settings;
 
 /// How long the pointer stays at a strip before the window slides out, in milliseconds.
 const REST: u64 = 80;
@@ -49,15 +48,6 @@ impl Edge {
             StashRight => Some(Edge::Right),
             StashBottom => Some(Edge::Bottom),
             _ => None,
-        }
-    }
-
-    /// What a window becomes that comes back from there.
-    pub fn half(self) -> Direction {
-        match self {
-            Edge::Left => LeftHalf,
-            Edge::Right => RightHalf,
-            Edge::Bottom => Maximize,
         }
     }
 
@@ -236,30 +226,16 @@ impl Stashed {
         if self.is_out { self.shown } else { self.waits_at.unwrap_or(self.hidden) }
     }
 
-    /// The half at its edge, or all of the screen, with the usual gaps. If its screen is gone, on the one closest to
-    /// where it was before.
-    pub fn half(&self, fixed_size: bool, settings: &Settings, screens: &[Screen]) -> (Screen, Rect) {
+    /// Where it goes when it is brought back: to the same place as when it slides out. If its screen is gone, that is on
+    /// the one closest to where it was before.
+    pub fn at_edge(&self, screens: &[Screen]) -> Rect {
+        if screens.is_empty() || screens.iter().any(|s| s.id == self.screen.id) {
+            return self.shown;
+        }
         let (x, y) = reachable(&self.before.frame, screens).center();
-        let own = screens.iter().find(|s| s.id == self.screen.id);
-        let closest = || screens.iter().find(|s| contains(&s.bounds, (x, y))).or(screens.first());
-        let screen = own.or_else(closest).unwrap_or(&self.screen).clone();
-        let gap = settings.screen_gap * screen.scale;
-        let action = self.edge.half().into();
-        let input = frame::Input {
-            bounds: screen.work_area.inset(gap, gap, gap, gap),
-            window: Some(self.shown),
-            fixed_size,
-            base: None,
-            undo: None,
-            initial: None,
-            unstash: None,
-            others: &[],
-            step: 0.0,
-            gap: settings.window_gap * screen.scale,
-        };
-        let raw = frame::raw(&action, &input).unwrap_or(self.shown);
-        let frame = frame::finish(&action, raw, &input);
-        (screen, frame)
+        let screen = screens.iter().find(|s| contains(&s.bounds, (x, y))).unwrap_or(&screens[0]);
+        let place = self.shown.map_to(&self.screen.work_area, &screen.work_area);
+        self.edge.shown(&Rect { w: self.shown.w, h: self.shown.h, ..place }, &screen.work_area)
     }
 
     fn strip_contains(&self, at: (f64, f64)) -> bool {

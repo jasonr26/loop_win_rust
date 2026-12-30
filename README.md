@@ -110,9 +110,8 @@ strip of it still shows. **D** hides it at the right edge, and **S** at the bott
 - Point at that part of the edge to slide the window out. It hides again when you move away.
 - Or hold **Right Ctrl** and press the same key again. That shows the window, and once more hides it.
 - Switch to it with Alt + Tab or the taskbar, and it slides out too. It stays until you switch to another window.
-- Press **W** to bring it back as the left or right half of the screen, depending on its edge, or as the full screen from
-  the bottom. Drag it away to get its original size, as with any snapped window. If you want windows to come back to their
-  original size and place, turn that on under **Behavior**.
+- Press **W** to bring it back. It then stays at that edge, just where it slides out, and **Z** puts it where it was before
+  you stashed it. If you want windows to come back to their original place right away, turn that on under **Behavior**.
 - Dragging a stashed window away or snapping it takes it out of the stash as well.
 - Press **Shift** + **W** to bring all stashed windows back at once, from every screen.
 

@@ -862,7 +862,7 @@ impl App {
             toggle(ui, "Use the outer edge of all screens", &mut s.stash_outer_edge);
             line(ui);
             toggle(ui, "Bring windows back to their original place", &mut s.stash_returns_home);
-            let text = "Otherwise they become the half on their side, or the full screen from the bottom.";
+            let text = "Otherwise they stay at the edge where they slide out, at the size they have.";
             ui.label(RichText::new(text).weak());
             let n = stash::count();
             if n > 0 {
@@ -1055,7 +1055,7 @@ impl App {
                     }
                 }
                 ui.label("Point at the strip that is left, and the window slides out. Move away, and it hides again.");
-                ui.label("It comes back as the half on that side, or as the full screen from the bottom.");
+                ui.label("When you bring it back, it stays where it slides out.");
                 ui.label(
                     "The same key again shows or hides it too. Hold Shift with the key to stash one more window there.",
                 );

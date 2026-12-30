@@ -394,34 +394,43 @@ fn the_key_is_for_the_window_that_is_there_and_with_shift_for_another() {
 }
 
 #[test]
-fn it_comes_back_as_the_half_at_its_edge() {
+fn it_comes_back_to_where_it_slides_out() {
     let screens = [screen(1, 0.0), screen(2, 1600.0)];
-    let s = Settings { screen_gap: 10.0, window_gap: 20.0, ..Settings::default() };
-    let half = |edge, screens: &[Screen]| {
-        let (screen, frame) = stashed(7, edge, HOME).half(false, &s, screens);
-        (screen.id, frame)
-    };
-    assert_eq!(half(Edge::Left, &screens), (1, Rect::new(10.0, 10.0, 780.0, 840.0)));
-    assert_eq!(half(Edge::Right, &screens), (1, Rect::new(810.0, 10.0, 780.0, 840.0)));
-    assert_eq!(half(Edge::Bottom, &screens), (1, Rect::new(10.0, 10.0, 1580.0, 840.0)));
-    assert_eq!(half(Edge::Left, &screens[1..]), (2, Rect::new(1610.0, 10.0, 780.0, 840.0)), "its screen is gone");
-    // One that can't change its size goes to the middle of the half
-    let fixed = stashed(7, Edge::Left, HOME).half(true, &s, &screens).1;
-    assert_eq!((fixed.w, fixed.h, fixed.center()), (HOME.w, HOME.h, (405.0, 430.0)));
+    let shown = Rect { x: 0.0, ..HOME };
+    assert_eq!(stashed(7, Edge::Left, HOME).at_edge(&screens), shown);
+    assert_eq!(stashed(7, Edge::Right, HOME).at_edge(&screens), Rect { x: 1000.0, ..HOME });
+    assert_eq!(stashed(7, Edge::Bottom, HOME).at_edge(&screens), Rect { y: 460.0, ..HOME });
+    // Its screen is gone, so it takes the same edge of another
+    assert_eq!(stashed(7, Edge::Left, HOME).at_edge(&screens[1..]), Rect { x: 1600.0, ..HOME });
+    let small = Screen { work_area: Rect::new(0.0, 0.0, 1000.0, 500.0), ..screen(3, 0.0) };
+    assert_eq!(stashed(7, Edge::Right, HOME).at_edge(&[small]), Rect { x: 400.0, y: 100.0, ..HOME });
 
-    // The key does the same, and the usual actions go on from there
-    let mut h = History::default();
-    let shown = at(Rect { x: 0.0, ..HOME });
-    let mut o = session(shown, Some(at(HOME)), &mut h);
+    // The key does the same, and undo gives the original place, before and after
+    let (s, mut h) = (Settings::default(), History::default());
+    h.add(7, at(HOME), &LeftHalf.into(), at(HOME));
+    let mut o = session(at(shown), Some(at(HOME)), &mut h);
     o.stash = one(Edge::Left);
     o.choose(&Unstash.into(), &s, &h);
-    assert_eq!((o.action.as_ref().unwrap().direction, o.frame), (LeftHalf, Some(half(Edge::Left, &screens).1)));
-    assert_eq!(o.window.as_ref().unwrap().before(), at(HOME));
+    assert_eq!((o.returns_to(&h), o.frame), (Some(at(shown)), Some(shown)));
     o.choose(&Undo.into(), &s, &h);
-    assert_eq!((o.returns_to(&h), o.frame), (Some(at(HOME)), Some(HOME)), "undo still means where it was");
-    let home = Settings { stash_returns_home: true, ..s };
+    assert_eq!((o.returns_to(&h), o.frame), (Some(at(HOME)), Some(HOME)));
+    let home = Settings { stash_returns_home: true, ..Settings::default() };
     o.choose(&Unstash.into(), &home, &h);
     assert_eq!(o.returns_to(&h), Some(at(HOME)));
+    h.add(7, at(HOME), &Unstash.into(), at(shown));
+    let mut o = session(at(shown), None, &mut h);
+    o.choose(&Undo.into(), &s, &h);
+    assert_eq!(o.returns_to(&h), Some(at(HOME)));
+}
+
+#[test]
+fn a_half_that_was_stashed_still_gets_its_old_size_back() {
+    let mut h = History::default();
+    let half = at(Rect::new(0.0, 0.0, 800.0, 860.0));
+    let right = at(Rect { x: 800.0, ..half.frame });
+    h.add(7, at(HOME), &LeftHalf.into(), half);
+    h.add(7, half, &Unstash.into(), right);
+    assert_eq!(h.before_snap(7, &right), Some(HOME));
 }
 
 #[test]

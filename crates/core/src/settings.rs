@@ -96,7 +96,7 @@ pub struct Settings {
     pub stash_focus: bool,
     /// Stashes at the outer edge of all screens instead of the edge of the screen a window is on.
     pub stash_outer_edge: bool,
-    /// Brings stashed windows back to where they were, instead of to the half at their edge.
+    /// Brings stashed windows back to where they were, instead of to the place where they slide out.
     pub stash_returns_home: bool,
     pub step_size: f64,
     pub window_gap: f64,
@@ -286,8 +286,8 @@ impl Settings {
             Part::Keyboard => copy!(shift_reverses_cycles step_size keybinds shortcuts has_stash_keys),
             Part::Behavior => copy!(
                 move_to_pointer_screen focus_after_move restart_cycles animation glide restore_on_drag drag_to_snap
-                windows_snaps_too stash_strip stash_focus stash_outer_edge stash_returns_home window_gap screen_gap ignore_fullscreen
-                excluded_apps
+                windows_snaps_too stash_strip stash_focus stash_outer_edge stash_returns_home window_gap screen_gap
+                ignore_fullscreen excluded_apps
             ),
             Part::Colors => copy!(accent_source accent use_gradient gradient glass),
             Part::Menu => copy!(show_menu menu_thickness menu_corner_radius menu_actions),

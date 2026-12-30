@@ -549,7 +549,7 @@ mod windows {
         c.check("it glides there", seen.len() > 5, format!(": {seen:?}"));
         c.check("the window used before gets the keyboard", front() == other, String::new());
         let saved = std::fs::read_to_string(&file).unwrap_or_default();
-        c.check("a file knows where it belongs", saved.contains("300"), format!(": {saved}"));
+        c.check("a file knows where it belongs", saved.contains(&home[0].to_string()), format!(": {saved}"));
 
         move_to(l, middle);
         wait(100);
@@ -582,7 +582,7 @@ mod windows {
         c.is_at("and once more hides it", window, hidden_left);
         c.is_at("without a change to the other window", other, home);
         // SAFETY: the window exists
-        unsafe { SetWindowPos(other, HWND_TOP, 700, 440, 0, 0, SWP_NOSIZE) };
+        unsafe { SetWindowPos(other, HWND_TOP, 350, 450, 600, 250, 0) };
         wait(200);
         let low = edges(other);
         hold_shift_and_press(a);
@@ -717,45 +717,34 @@ mod windows {
 
         // As it is without a change to the settings
         const DEFAULTS: &str = r#""hold_trigger": "Right Ctrl""#;
-        let half = l + (r - l) / 2;
-        let (left_half, right_half) = ([l, t, half, b], [half, t, r, b]);
+        let shown_right = [r - width, home[1], r, home[3]];
+        let shown_bottom = [home[0], b - height, home[2], b];
         let use_window = |w: HWND| {
             // SAFETY: the window exists
             unsafe { SetForegroundWindow(w) };
             wait(600);
         };
-        // SAFETY: the window exists
-        let is_full = |w: HWND| unsafe { IsZoomed(w) } != 0;
         child = start_with(program, DEFAULTS);
         use_window(next);
         hold_and_press(a);
         wait(500);
         use_window(next);
         hold_and_press(w);
-        c.is_at("from the left it comes back as the left half", next, left_half);
+        move_to(away_x, away_y);
+        c.is_at("it comes back to where it slides out", next, shown_left);
+        wait(600);
+        c.is_at("and stays there", next, shown_left);
         hold_and_press(b'Z' as u16);
-        c.is_at("undo gives it its old place", next, home);
-        hold_and_press(s);
-        wait(500);
-        use_window(next);
-        hold_and_press(w);
-        wait(500);
-        c.check("from the bottom it comes back maximized", is_full(next), format!(": {:?}", edges(next)));
-        put_home(next);
+        c.is_at("undo gives it its original place", next, home);
         use_window(other);
         hold_and_press(d);
         wait(500);
         use_window(next);
-        hold_and_press(a);
+        hold_and_press(s);
         wait(500);
         hold_shift_and_press(w);
-        c.is_at("all at once do the same", next, left_half);
-        c.is_at("each on its side", other, right_half);
-        drag(next, 600, 300);
-        wait(500);
-        drop_at(600, 300);
-        wait(200);
-        c.check("dragging gives the old size back", size(edges(next)) == size(home), format!(": {:?}", edges(next)));
+        c.is_at("all at once do the same", next, shown_bottom);
+        c.is_at("each at its edge", other, shown_right);
         put_home(next);
         put_home(other);
         let stash_both = || {
@@ -768,17 +757,16 @@ mod windows {
         };
         stash_both();
         c.check("LoopWin quits once more", quit(&mut child), String::new());
-        c.is_at("which brings them back in the same way", other, right_half);
-        c.check("from each edge", is_full(next), format!(": {:?}", edges(next)));
+        c.is_at("which brings them back in the same way", other, shown_right);
+        c.is_at("from each edge", next, shown_bottom);
         put_home(next);
         put_home(other);
         child = start_with(program, DEFAULTS);
         stash_both();
         let _ = child.kill();
         let _ = child.wait();
-        c.is_at("and so does a crash", other, right_half);
-        wait(300);
-        c.check("for both", is_full(next), format!(": {:?}", edges(next)));
+        c.is_at("and so does a crash", other, shown_right);
+        c.is_at("for both", next, shown_bottom);
         c.finish()
     }
 
@@ -916,17 +904,8 @@ mod windows {
         hold_and_press(a);
         check_hidden(&mut c, "both hide without a change to the settings", other, &[at_edge, its_strip], screen);
         hold_shift_and_press(w);
-        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let mut area = |screen| {
-            // SAFETY: the pointer outlives the call
-            unsafe { GetMonitorInfoW(screen, &mut info) };
-            info.rcWork
-        };
-        let (first, second) = (area(own_screen), area(screen));
-        let half = |r: RECT| r.left + (r.right - r.left) / 2;
-        c.is_at("they come back as the right half", window, [half(first), first.top, first.right, first.bottom]);
-        let left_half = [second.left, second.top, half(second), second.bottom];
-        c.is_at("and the left half of their own screens", other, left_half);
+        c.is_at("they come back at the edge between the screens", window, shown);
+        c.is_at("each on its own", other, [width, there[1], width + there[2] - there[0], there[3]]);
         c.check("LoopWin quits then", quit(&mut child), String::new());
         put_home(window);
         // SAFETY: the window exists
