@@ -23,6 +23,8 @@ pub enum Topic {
     Peek,
     /// Both of these.
     Stash,
+    /// A window stays in front of one that gets as large as the screen.
+    Pin,
 }
 
 /// The part of the mouse that is in use.
@@ -52,11 +54,16 @@ pub struct PictureKeys {
     pub triggers: Vec<Trigger>,
     /// Stashes at the left edge.
     pub stash: String,
+    pub pin: String,
 }
 
 /// One moment of a picture. Places are fractions of the screen.
 struct Moment {
     window: Rect,
+    /// A second one, which the first one covers.
+    behind: Option<Rect>,
+    /// How clearly the border of a pinned window shows.
+    pinned: f32,
     /// Where the window will go, and how clearly that shows.
     preview: Option<(Rect, f32)>,
     /// The middle of the ring, the side that is lit in degrees clockwise from up, and how clearly it shows.
@@ -116,6 +123,7 @@ impl Topic {
             Topic::Tuck => 3.6,
             Topic::Peek => 4.6,
             Topic::Stash => 6.4,
+            Topic::Pin => 5.4,
         }
     }
 
@@ -125,6 +133,8 @@ impl Topic {
         let click = |at: Pos2, when: f32| (t >= when && t < when + 0.6).then_some((at, t - when));
         let mut m = Moment {
             window: HOME,
+            behind: None,
+            pinned: 0.0,
             preview: None,
             ring: None,
             pointer: None,
@@ -215,6 +225,23 @@ impl Topic {
                 }
                 m.window = through(t, HOME, &[(1.1, HIDDEN), (2.4, OUT), (4.5, HIDDEN), (end - 0.4, HOME)]);
             }
+            Topic::Pin => {
+                let (small, other) = (frame(0.52, 0.14, 0.40, 0.44), frame(0.10, 0.28, 0.54, 0.46));
+                let (on_small, on_other) = (pos2(0.72, 0.36), pos2(0.28, 0.33));
+                m.window = small;
+                m.ring = Some((on_small, None, during(t, 0.4, 0.6) - during(t, 1.4, 1.6)));
+                m.pointer = Some(on_small.lerp(on_other, during(t, 1.9, 2.6) - during(t, end - 0.5, end)));
+                if t < 1.8 {
+                    m.triggers = Some(pressed(0.4, 1.4));
+                    m.keys = vec![(keys.pin.clone(), pressed(0.9, 1.3))];
+                } else {
+                    m.held = pressed(2.8, 2.95);
+                    m.mouse = Some(m.held.then_some(Part::Left));
+                }
+                m.clicks.extend(click(on_other, 2.8));
+                m.pinned = during(t, 1.4, 1.6) - during(t, end - 0.4, end - 0.1);
+                m.behind = Some(through(t, other, &[(3.0, frame(0.0, 0.0, 1.0, 1.0)), (end - 0.4, other)]));
+            }
         }
         m
     }
@@ -269,7 +296,14 @@ fn paint(
         Color32::from_rgb(r, g, b)
     };
     demo::desktop(painter, area, accent, dark);
-    window(painter, place(m.window).shrink(1.0), s, color(0.0), dark);
+    if let Some(r) = m.behind {
+        window(painter, place(r).shrink(1.0), s, color(0.0), dark);
+    }
+    let r = place(m.window).shrink(1.0);
+    window(painter, r, s, color(0.0), dark);
+    if m.pinned > 0.0 {
+        painter.rect_stroke(r, 4.0, Stroke::new(2.5 * s, color(0.0).gamma_multiply(m.pinned)), StrokeKind::Outside);
+    }
 
     if let Some((r, shows)) = m.preview.filter(|p| p.1 > 0.0) {
         let r = place(r).shrink(4.0 * s);

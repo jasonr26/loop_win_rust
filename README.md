@@ -15,6 +15,7 @@ window snaps into place. Inspired by [Loop](https://github.com/MrKai77/Loop) for
 
 - **[Snap](#snap).** Hold your trigger, flick to a side or a corner, let go. A preview shows where the window will land.
 - **[Stash](#stash).** Tuck a window behind a screen edge and point there to slide it out, for example for a chat or notes.
+- **[Pin](#pin).** Keep a window in front of all others, for example a video, a call or your notes.
 - **[Drag](#drag).** Drag a window to a screen edge to snap it. A snapped window gets its size back when you drag it away.
 
 And it fits the way you work:
@@ -62,6 +63,7 @@ keyboard, **Right Ctrl** is ready to use.
 | Stash a window | Hold **Right Ctrl**, press **A**, **D** or **S**, let go |
 | See a stashed window | Point at its strip |
 | Bring it back for good | Point at its strip, then hold **Right Ctrl** and press **W** |
+| Pin a window on top, or unpin it | Hold **Right Ctrl**, press **T**, let go |
 | Undo | Hold **Right Ctrl**, press **Z**, let go |
 
 ## Snap
@@ -89,6 +91,7 @@ You can also hold **Right Ctrl**, then move the mouse or press a key, and let go
 | A, D or S | [Stash](#stash) at the left, right or bottom edge |
 | W | Bring a stashed window back |
 | Shift + W | Bring all stashed windows back |
+| T | [Pin](#pin) the window on top, or unpin it |
 | Right click or Esc | Close the ring and leave the window alone |
 
 Under **Snap** you can change what each side does. The keys are under **Keyboard shortcuts**.
@@ -129,9 +132,22 @@ With several screens, a window goes to the edge of the screen it is on, even if 
 use the outer edge of all screens instead, turn that on under **Stash**.
 
 Stashed windows come back in the same way when you quit LoopWin, and when their screen is unplugged, but without covering
-the window you are working in. While windows are stashed, a second LoopWin process waits in the background to bring them
+the window you are working in. While windows are stashed or pinned, a second LoopWin process waits in the background to bring them
 back in case the first one crashes. If both were ended, start LoopWin again. You can also right-click the icon next to the
 clock and choose **Bring back stashed windows**.
+
+## Pin
+
+Pin uses the same triggers as Snap and Stash. Hold **Right Ctrl** and press **T**, and the window you are working in stays in
+front of all others. The same keys again unpin it.
+
+- A border in your accent color shows which windows are pinned. Change its width under **Pin**, or set it to 0 to hide it.
+- You can pin several windows, and still move, snap and stash them.
+- The strips of stashed windows stay in front of pinned ones, so you can always reach them. A stashed window also slides out in
+  front of them.
+- You can also put Pin on a side of the ring, or give it a [keyboard shortcut](#keyboard-shortcuts).
+
+Pinned windows are unpinned when you quit LoopWin. If it crashes, the second process described under [Stash](#stash) does that.
 
 ## Drag
 
@@ -166,10 +182,11 @@ loopwin run left-half
 | --- | --- |
 | `loopwin run left-half` | Places the window in use |
 | `loopwin run left-half left-third` | Goes through the sizes, one each time |
+| `loopwin run pin` | Pins the window in use, or unpins it |
 | `loopwin list` | Shows everything that `run` can do |
 | `loopwin settings` | Opens the settings |
 | `loopwin pause`, `loopwin resume` | Stops listening to the triggers and shortcuts, and starts again |
-| `loopwin quit` | Brings stashed windows back and quits |
+| `loopwin quit` | Brings stashed windows back, unpins the others and quits |
 
 To use the word `loopwin` in a terminal, turn that on under **General**. Otherwise, write the whole path of `loopwin.exe`,
 which you can copy there. The number a command ends with is 0 if LoopWin took it, 1 if the command has a mistake, and 2 if
@@ -182,6 +199,7 @@ LoopWin isn't running or doesn't answer.
   As with any website, GitHub sees your internet address.
 - It doesn't store or log what you type.
 - For stashed windows, it keeps the name of the program and the window's place in a file on your PC, to bring them back.
+- For pinned windows, it keeps two numbers that Windows gives the window and its program, to unpin them after a crash.
 - It counts how often you use each action, which you can see under **About**. The count stays on your PC.
 - For the frosted glass, it takes a small, blurred picture of the screen when the ring opens. The picture is never saved,
   and is gone when the ring closes. You can turn the glass off under **Appearance**.
@@ -191,7 +209,8 @@ LoopWin isn't running or doesn't answer.
 
 - The strip of a stashed window lies in front of other windows, also of a maximized one, so it can cover a scroll bar
   there. It hides while a game or a video fills the screen.
-- To move an app that runs as administrator, LoopWin has to run as administrator too.
+- A few apps decide for themselves whether they stay on top. If one insists, LoopWin gives up and unpins it.
+- To move or pin an app that runs as administrator, LoopWin has to run as administrator too.
 - Some apps can't get as small as the preview shows.
 - Full-screen apps, such as games, are left alone unless you change that under **General**.
 - Some apps redraw slowly while they move, so gliding can look choppy there. You can turn it off under **Appearance**.

@@ -100,6 +100,10 @@ pub struct Settings {
     pub stash_outer_edge: bool,
     /// Brings stashed windows back to where they were, instead of to the place where they slide out.
     pub stash_returns_home: bool,
+    /// How wide the border around a pinned window is, at 100% scale. 0 shows none.
+    pub pin_border: f64,
+    /// The same as `has_stash_keys`, for the key that pins.
+    pub has_pin_key: bool,
     pub step_size: f64,
     pub window_gap: f64,
     pub screen_gap: f64,
@@ -170,6 +174,7 @@ pub fn default_keybinds() -> Vec<Keybind> {
     ]
     .into_iter()
     .chain(stash_keybinds())
+    .chain([pin_keybind()])
     .collect()
 }
 
@@ -179,13 +184,18 @@ fn stash_keybinds() -> [Keybind; 5] {
         .map(|(keys, direction)| Keybind { keys: keys.into(), action: direction.into() })
 }
 
-/// Settings that go back to their defaults together. Each page has one, and the triggers, which are on two pages, have
-/// their own.
+fn pin_keybind() -> Keybind {
+    Keybind { keys: "T".into(), action: Pin.into() }
+}
+
+/// Settings that go back to their defaults together. Each page has one, and the triggers, which are on several pages,
+/// have their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     Triggers,
     Snap,
     Stash,
+    Pin,
     Drag,
     General,
     Appearance,
@@ -193,8 +203,16 @@ pub enum Part {
 }
 
 impl Part {
-    pub const ALL: [Part; 7] =
-        [Part::Triggers, Part::Snap, Part::Stash, Part::Drag, Part::General, Part::Appearance, Part::Keyboard];
+    pub const ALL: [Part; 8] = [
+        Part::Triggers,
+        Part::Snap,
+        Part::Stash,
+        Part::Pin,
+        Part::Drag,
+        Part::General,
+        Part::Appearance,
+        Part::Keyboard,
+    ];
 }
 
 /// Offered on the page for keyboard shortcuts. Not there from the start, since other apps may use the same keys.
@@ -202,7 +220,7 @@ pub fn suggested_shortcuts() -> Vec<Keybind> {
     let same_with_more_keys = |k: &Keybind| Keybind { keys: format!("Ctrl + Alt + {}", k.keys), ..k.clone() };
     default_keybinds()
         .iter()
-        .filter(|k| !k.keys.contains('+') && !stash_keybinds().contains(k))
+        .filter(|k| !k.keys.contains('+') && !stash_keybinds().contains(k) && **k != pin_keybind())
         .map(same_with_more_keys)
         .collect()
 }
@@ -235,6 +253,8 @@ impl Default for Settings {
             stash_focus: true,
             stash_outer_edge: false,
             stash_returns_home: false,
+            pin_border: 3.0,
+            has_pin_key: true,
             step_size: 20.0,
             window_gap: 0.0,
             screen_gap: 0.0,
@@ -274,6 +294,7 @@ impl Settings {
         self.step_size = self.step_size.clamp(1.0, 500.0);
         self.stash_strip = self.stash_strip.clamp(1.0, 60.0);
         self.stash_border = self.stash_border.clamp(0.0, 10.0);
+        self.pin_border = self.pin_border.clamp(0.0, 10.0);
         self.window_gap = self.window_gap.clamp(0.0, 200.0);
         self.screen_gap = self.screen_gap.clamp(0.0, 200.0);
         self.menu_thickness = self.menu_thickness.clamp(5.0, 35.0);
@@ -299,6 +320,7 @@ impl Settings {
                 show_menu menu_thickness menu_corner_radius
             ),
             Part::Stash => copy!(stash_strip stash_border stash_focus stash_outer_edge stash_returns_home),
+            Part::Pin => copy!(pin_border),
             Part::Drag => copy!(drag_to_snap windows_snaps_too restore_on_drag),
             Part::General => copy!(language ignore_fullscreen excluded_apps),
             Part::Appearance => copy!(
@@ -306,7 +328,7 @@ impl Settings {
                 show_preview preview_padding preview_corner_radius preview_border preview_fill
                 window_gap screen_gap animation glide
             ),
-            Part::Keyboard => copy!(shift_reverses_cycles step_size keybinds shortcuts has_stash_keys),
+            Part::Keyboard => copy!(shift_reverses_cycles step_size keybinds shortcuts has_stash_keys has_pin_key),
         }
     }
 
@@ -339,15 +361,19 @@ impl Settings {
         {
             json["button_hold_ms"] = ms.into();
         }
-        let is_older_than_stash = json.get("keybinds").is_some() && json.get("has_stash_keys").is_none();
+        let is_older_than = |mark: &str| json.get("keybinds").is_some() && json.get(mark).is_none();
+        let mut new_keys = Vec::new();
+        if is_older_than("has_stash_keys") {
+            new_keys.extend(stash_keybinds());
+        }
+        if is_older_than("has_pin_key") {
+            new_keys.push(pin_keybind());
+        }
         let mut s: Settings = serde_json::from_value(json)?;
         s.normalize();
-        if is_older_than_stash {
-            // The keys that came with it, unless they do something else already
-            let is_free = |new: &Keybind| !s.keybinds.iter().any(|k| k.keys == new.keys || k.action == new.action);
-            let new: Vec<Keybind> = stash_keybinds().into_iter().filter(is_free).collect();
-            s.keybinds.extend(new);
-        }
+        // The keys that came with a newer version, unless they do something else already
+        new_keys.retain(|new| !s.keybinds.iter().any(|k| k.keys == new.keys || k.action == new.action));
+        s.keybinds.extend(new_keys);
         Ok(s)
     }
 

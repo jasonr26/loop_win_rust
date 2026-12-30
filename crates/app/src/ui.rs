@@ -176,6 +176,7 @@ pub enum Page {
     Guide,
     Snap,
     Stash,
+    Pin,
     Drag,
     General,
     Appearance,
@@ -189,6 +190,7 @@ impl Page {
             Page::Guide => "page.guide",
             Page::Snap => "page.snap",
             Page::Stash => "page.stash",
+            Page::Pin => "page.pin",
             Page::Drag => "page.drag",
             Page::General => "page.general",
             Page::Appearance => "page.appearance",
@@ -202,6 +204,7 @@ impl Page {
         Some(match self {
             Page::Snap => Part::Snap,
             Page::Stash => Part::Stash,
+            Page::Pin => Part::Pin,
             Page::Drag => Part::Drag,
             Page::General => Part::General,
             Page::Appearance => Part::Appearance,
@@ -212,13 +215,14 @@ impl Page {
 
     /// Whether it starts with the triggers, which are the same on each such page.
     fn has_triggers(self) -> bool {
-        matches!(self, Page::Snap | Page::Stash)
+        matches!(self, Page::Snap | Page::Stash | Page::Pin)
     }
 
     /// The moving picture beside it. Those that change how things look have the live demo instead.
     fn picture(self) -> Option<Topic> {
         match self {
             Page::Stash => Some(Topic::Stash),
+            Page::Pin => Some(Topic::Pin),
             Page::Drag => Some(Topic::Drag),
             Page::Keyboard => Some(Topic::Shortcuts),
             _ => None,
@@ -239,7 +243,7 @@ static DEFAULTS: LazyLock<Settings> = LazyLock::new(Settings::default);
 /// The list on the left, in groups. The first one has no name.
 const PAGES: [(&str, &[Page]); 3] = [
     ("", &[Page::Guide]),
-    ("nav.functions", &[Page::Snap, Page::Stash, Page::Drag]),
+    ("nav.functions", &[Page::Snap, Page::Stash, Page::Pin, Page::Drag]),
     ("nav.loopwin", &[Page::General, Page::Appearance, Page::Keyboard, Page::About]),
 ];
 
@@ -249,8 +253,8 @@ enum Slot {
     Click,
     Hold,
     Keybind(usize),
-    /// The key for something with the stash, which may not have one yet.
-    StashKey(Direction),
+    /// The key for something on the pages of Stash and Pin, which may not have one yet.
+    KeyFor(Direction),
     /// Keys that work without the ring.
     Shortcut(usize),
 }
@@ -346,7 +350,7 @@ impl App {
                     k.keys = keys;
                 }
             }
-            Slot::StashKey(direction) => {
+            Slot::KeyFor(direction) => {
                 let i = s.keybinds.iter().position(|k| k.action.direction == direction);
                 if used_in(&s.keybinds, i) {
                     self.problem = problem("keys.taken");
@@ -543,6 +547,7 @@ impl eframe::App for App {
                     Page::Guide => self.guide_page(ui),
                     Page::Snap => self.snap_page(ui),
                     Page::Stash => self.stash_page(ui),
+                    Page::Pin => self.pin_page(ui),
                     Page::Drag => self.drag_page(ui),
                     Page::General => self.general_page(ui),
                     Page::Appearance => self.appearance_page(ui),

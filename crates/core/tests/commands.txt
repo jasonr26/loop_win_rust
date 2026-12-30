@@ -5,6 +5,7 @@ maximize-width
 fill-available-space
 center
 raised-center
+pin
 minimize
 minimize-others
 close

@@ -1,11 +1,13 @@
 //! Drives the finished program with simulated input and checks where a real window ends up.
 //!
-//! Usage: `loopwin-e2e path\to\loopwin.exe [buttons|stash|screens|commands|show menu|show hold]`. Takes over the mouse and keyboard for a few seconds.
+//! Usage: `loopwin-e2e path\to\loopwin.exe [buttons|stash|pin|screens|commands|show menu|show hold]`. Takes over the mouse and keyboard for a few seconds.
 //! It uses its own settings, so yours are left alone, but quit LoopWin first.
 //!
 //! `buttons` tests triggers that keep their normal job, double clicks and shortcuts without the menu.
 //!
 //! `stash` tests tucking windows behind the screen edges, and that all of them come back.
+//!
+//! `pin` tests windows that stay in front of all others, also together with stashed ones.
 //!
 //! `commands` tests commands such as `loopwin run left-half`.
 //!
@@ -874,6 +876,173 @@ mod windows {
         c.finish()
     }
 
+    fn is_on_top(window: HWND) -> bool {
+        // SAFETY: a stale handle gives zero
+        unsafe { GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 }
+    }
+
+    /// Switches to a window, as a click on it would.
+    fn switch_to(window: HWND) {
+        // SAFETY: the window exists
+        unsafe {
+            SetForegroundWindow(window);
+            SetWindowPos(window, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+        }
+        wait(500);
+    }
+
+    fn pin(program: &str, window: HWND, other: HWND, [l, t, r, b]: Edges) -> ! {
+        const STRIP: i32 = 20;
+        const SETTINGS: &str = r#""hold_trigger": "Right Ctrl", "stash_returns_home": true"#;
+        let mut c = Checks { failed: 0 };
+        let file = std::env::temp_dir().join("loopwin-e2e").join("LoopWin").join("pins.json");
+        let _ = std::fs::remove_file(&file);
+        let mut child = start_with(program, SETTINGS);
+        let (a, d, w, pin) = (b'A' as u16, b'D' as u16, b'W' as u16, b'T' as u16);
+        put_home(other);
+        put_home(window);
+        let home = edges(window);
+        let (width, middle) = (home[2] - home[0], (home[1] + home[3]) / 2);
+        let (away_x, away_y) = (l + (r - l) * 3 / 4, t + 60);
+        move_to(away_x, away_y);
+
+        hold_and_press(pin);
+        wait(400);
+        c.check("a key pins the window", is_on_top(window), String::new());
+        c.is_at("where it is", window, home);
+        c.check("with a border", has_border(window) == Some(true), format!(": {:?}", has_border(window)));
+        let saved = std::fs::read_to_string(&file).unwrap_or_default();
+        c.check("a file knows about it", saved.contains(&(window as isize).to_string()), format!(": {saved}"));
+        switch_to(other);
+        c.check("another window can be used", front() == other, String::new());
+        c.check("but stays behind it", is_above(window, other) && !is_on_top(other), String::new());
+        c.check("the border is still there", has_border(window) == Some(true), format!(": {:?}", has_border(window)));
+
+        switch_to(window);
+        hold_and_press(VK_LEFT);
+        let mx = l + (r - l) / 2;
+        c.is_at("a pinned window can snap", window, [l, t, mx, b]);
+        wait(300);
+        c.check("and stays pinned", is_on_top(window), String::new());
+        let class = wide("LoopWinMark");
+        // SAFETY: the string outlives the call
+        let mark = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
+        let now = if mark.is_null() { [0; 4] } else { edges(mark) };
+        let is_inside = now[0] == l && now[1] == t && now[2] > mx && now[3] == b;
+        c.check("its border stays on the screen", is_inside, format!(": {now:?}"));
+        put_home(window);
+        drag(window, 500, 300);
+        c.check("without a border while it is dragged", has_border(window).is_none(), String::new());
+        drop_at(500, 300);
+        wait(400);
+        c.check("and with one afterwards", has_border(window) == Some(true), format!(": {:?}", has_border(window)));
+        put_home(window);
+
+        // As some apps do when a video leaves the full screen
+        // SAFETY: the window exists
+        unsafe { SetWindowPos(window, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+        wait(300);
+        c.check("it stays pinned when something takes it down", is_on_top(window), String::new());
+        // SAFETY: the window exists
+        unsafe { ShowWindow(window, SW_MINIMIZE) };
+        wait(300);
+        c.check("a minimized one has no border", has_border(window).is_none(), String::new());
+        // SAFETY: the window exists
+        unsafe { ShowWindow(window, SW_RESTORE) };
+        wait(400);
+        c.check("until it is back", has_border(window) == Some(true), format!(": {:?}", has_border(window)));
+
+        hold_and_press(pin);
+        wait(300);
+        c.check("the same key again unpins it", !is_on_top(window), String::new());
+        c.check("and removes the border", has_border(window).is_none(), String::new());
+        switch_to(other);
+        c.check("then others can cover it", is_above(other, window), String::new());
+
+        // A stashed window behind a pinned one that covers its edge
+        hold_and_press(a);
+        let hidden = [l + STRIP - width, home[1], l + STRIP, home[3]];
+        let shown = [l, home[1], l + width, home[3]];
+        c.is_at("another window hides at the edge", other, hidden);
+        switch_to(window);
+        hold_and_press(pin);
+        hold_and_press(VK_LEFT);
+        wait(700);
+        switch_to(window);
+        c.check("its strip shows in front of a pinned window", strip_shows(l + 5, middle), String::new());
+        move_to(l, middle);
+        c.is_at("it still slides out", other, shown);
+        c.check("in front of the pinned one", is_above(other, window), String::new());
+        c.check("which stays pinned", is_on_top(window), String::new());
+        move_to(away_x, away_y);
+        c.is_at("it hides again", other, hidden);
+        wait(300);
+        c.check("and isn't on top any more", !is_on_top(other), String::new());
+        move_to(l, middle);
+        wait(600);
+        hold_and_press(w);
+        move_to(away_x, away_y);
+        c.is_at("a key brings it back", other, home);
+        wait(300);
+        c.check("as an ordinary window", !is_on_top(other) && is_above(window, other), String::new());
+
+        // A pinned window that is stashed itself
+        put_home(window);
+        hold_and_press(d);
+        c.is_at("a pinned window can hide", window, [r - STRIP, home[1], r - STRIP + width, home[3]]);
+        c.check("and stays pinned there", is_on_top(window), String::new());
+        move_to(r - 1, middle);
+        c.is_at("it slides out", window, [r - width, home[1], r, home[3]]);
+        c.check("still pinned", is_on_top(window), String::new());
+        hold_and_press(w);
+        move_to(away_x, away_y);
+        c.is_at("and comes back", window, home);
+        wait(400);
+        c.check("with its border", is_on_top(window) && has_border(window) == Some(true), String::new());
+
+        // SAFETY: the windows exist
+        unsafe { SetWindowPos(other, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+        switch_to(other);
+        hold_and_press(pin);
+        wait(300);
+        c.check("one that was always on top can be pinned too", has_border(other) == Some(true), String::new());
+        c.check("LoopWin quits", quit(&mut child), String::new());
+        wait(200);
+        c.check("which unpins the window", !is_on_top(window), String::new());
+        c.check("but leaves the other as it was", is_on_top(other), String::new());
+        // SAFETY: the windows exist
+        unsafe { SetWindowPos(other, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+
+        child = start_with(program, SETTINGS);
+        switch_to(window);
+        hold_and_press(pin);
+        wait(300);
+        switch_to(other);
+        c.check("it works again after a restart", is_on_top(window) && is_above(window, other), String::new());
+        let _ = child.kill();
+        let _ = child.wait();
+        let started = Instant::now();
+        while is_on_top(window) && started.elapsed() < Duration::from_secs(3) {
+            wait(50);
+        }
+        c.check("a crash unpins it too", !is_on_top(window), String::new());
+        wait(200);
+        c.check("behind the window in use", front() == other && is_above(other, window), String::new());
+        let saved = std::fs::read_to_string(&file).unwrap_or_default();
+        c.check("and the file is empty", saved.contains("\"windows\": []"), format!(": {saved}"));
+
+        child = start_with(program, SETTINGS);
+        switch_to(window);
+        let got = command(program, "run pin");
+        wait(300);
+        c.check("a command pins too", got.0 == 0 && is_on_top(window), format!(": {got:?}"));
+        c.check("LoopWin still runs", matches!(child.try_wait(), Ok(None)), String::new());
+        c.check("and quits", quit(&mut child), String::new());
+        wait(200);
+        c.check("without a pin left", !is_on_top(window) && !is_on_top(other), String::new());
+        c.finish()
+    }
+
     /// The strips that LoopWin draws itself, from left to right.
     fn strips() -> Vec<Edges> {
         let class = wide("LoopWinCover");
@@ -1128,6 +1297,9 @@ mod windows {
         }
         if arguments.get(1).is_some_and(|a| a == "stash") {
             stash(&arguments[0], window, other, [l, t, r, b]);
+        }
+        if arguments.get(1).is_some_and(|a| a == "pin") {
+            pin(&arguments[0], window, other, [l, t, r, b]);
         }
         if arguments.get(1).is_some_and(|a| a == "commands") {
             commands(&arguments[0], window, [l, t, r, b]);

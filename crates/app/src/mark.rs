@@ -1,4 +1,5 @@
-//! Makes stashed windows easy to find, also a white one in front of something white: a border and a soft shadow.
+//! Makes stashed and pinned windows easy to tell, also a white one in front of something white: a border and a soft
+//! shadow.
 //!
 //! Each gets a window right in front of it that clicks go straight through.
 
@@ -32,9 +33,23 @@ pub struct Style {
 
 impl Style {
     pub fn of(window: HWND, scale: f64) -> Self {
+        Self::with(window, scale, shared::settings().stash_border)
+    }
+
+    pub fn of_pinned(window: HWND, scale: f64, maximized: bool) -> Self {
+        let style = Self::with(window, scale, shared::settings().pin_border);
+        // Windows makes the corners square then
+        Self { radius: if maximized { 0.0 } else { style.radius }, ..style }
+    }
+
+    pub fn border(&self) -> f64 {
+        self.border
+    }
+
+    fn with(window: HWND, scale: f64, border: f64) -> Self {
         let settings = shared::settings();
         Self {
-            border: (settings.stash_border * scale).round(),
+            border: (border * scale).round(),
             margin: (MARGIN * scale).round(),
             radius: win::corner_radius(window) * scale,
             color: accent::paint(&settings).start,
@@ -118,8 +133,8 @@ pub fn attach(id: WindowId) {
     let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
     // SAFETY: a stale handle only makes these calls fail
     unsafe {
-        let on_top = is_on_top(window);
-        let is_there = GetWindow(mark, GW_HWNDNEXT) == window && is_on_top(mark) == on_top;
+        let on_top = win::is_on_top(window);
+        let is_there = GetWindow(mark, GW_HWNDNEXT) == window && win::is_on_top(mark) == on_top;
         if is_there || IsWindow(window) == 0 {
             return;
         }
@@ -130,7 +145,7 @@ pub fn attach(id: WindowId) {
             // Now in front of all windows that aren't always on top
             put(HWND_NOTOPMOST);
         }
-        if !before.is_null() && before != mark && is_on_top(before) == on_top {
+        if !before.is_null() && before != mark && win::is_on_top(before) == on_top {
             put(before);
         }
     }
@@ -143,17 +158,17 @@ pub fn rest(id: WindowId, hidden: Rect, area: Rect, style: Style) {
     }
     // Not past the area, or it would be in front of the taskbar
     show(id, &hidden, Some(&area), style);
-    let Some(mark) = lock(&MARKS).get(&id).map(|m| m.window as HWND) else { return };
-    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
-    if !is_on_top(mark) {
-        // SAFETY: a stale handle only makes this fail
-        unsafe { SetWindowPos(mark, HWND_TOPMOST, 0, 0, 0, 0, flags) };
+    if lock(&MARKS).get(&id).is_some_and(|m| !win::is_on_top(m.window as HWND)) {
+        to_front(id);
     }
 }
 
-fn is_on_top(window: HWND) -> bool {
-    // SAFETY: a stale handle gives zero
-    unsafe { GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 }
+/// Puts the mark in front of all windows.
+pub fn to_front(id: WindowId) {
+    let Some(mark) = lock(&MARKS).get(&id).map(|m| m.window as HWND) else { return };
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+    // SAFETY: a stale handle only makes this fail
+    unsafe { SetWindowPos(mark, HWND_TOPMOST, 0, 0, 0, 0, flags) };
 }
 
 /// Where the mark of a window may show, if it would reach another screen otherwise.
@@ -197,8 +212,8 @@ pub fn remove(id: WindowId) {
     }
 }
 
-/// Removes those of windows that aren't stashed any more.
-pub fn keep_only(stashed: &[WindowId]) {
-    let gone: Vec<WindowId> = lock(&MARKS).keys().filter(|id| !stashed.contains(id)).copied().collect();
+/// Removes those of windows that need none any more.
+pub fn keep_only(marked: &[WindowId]) {
+    let gone: Vec<WindowId> = lock(&MARKS).keys().filter(|id| !marked.contains(id)).copied().collect();
     gone.into_iter().for_each(remove);
 }

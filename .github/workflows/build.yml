@@ -24,6 +24,9 @@ jobs:
       - name: Try hiding windows behind the screen edges
         run: target\release\loopwin-e2e.exe target\release\loopwin.exe stash
         timeout-minutes: 5
+      - name: Try pinning windows
+        run: target\release\loopwin-e2e.exe target\release\loopwin.exe pin
+        timeout-minutes: 5
       - name: Try commands
         run: target\release\loopwin-e2e.exe target\release\loopwin.exe commands
         timeout-minutes: 5

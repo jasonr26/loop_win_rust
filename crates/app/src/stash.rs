@@ -26,7 +26,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use crate::mover::{self, Slide};
 use crate::shared::{self, lock};
 use crate::win;
-use crate::{cover, mark};
+use crate::{cover, mark, pin};
 
 /// Starts the program that waits for a crash. The number of this process comes after it.
 pub const GUARD: &str = "--guard";
@@ -55,6 +55,11 @@ pub fn before(window: HWND) -> Option<Placement> {
 
 pub fn contains(window: HWND) -> bool {
     before(window).is_some()
+}
+
+/// Whether a stashed window is out now. `None` for all others.
+pub fn is_out(window: HWND) -> Option<bool> {
+    with_stash(|s| s.get(window as WindowId).map(|w| w.is_out))
 }
 
 /// The stashed window that something belongs to, such as a menu or a dialog, or else the whole window it is in.
@@ -92,7 +97,7 @@ fn path() -> PathBuf {
     shared::settings_path().with_file_name("stash.json")
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     // SAFETY: always safe to call
     unsafe { GetTickCount64() }
 }
@@ -146,12 +151,14 @@ pub fn guard() -> bool {
     // Forever
     win::wait_for_process(id, Duration::from_millis(u32::MAX.into()));
     rescue(false);
+    pin::rescue();
     true
 }
 
 /// When Windows is about to end this program. Takes everything from the file, so it needs no lock.
 pub fn session_ends() {
     rescue(true);
+    pin::rescue();
 }
 
 pub struct Keeper {
@@ -211,12 +218,13 @@ impl Keeper {
         let saved = self.file.save(&path());
         let stashed: Vec<WindowId> = self.file.windows.iter().map(|w| w.id).collect();
         cover::keep_only(&stashed);
-        mark::keep_only(&stashed);
+        mark::keep_only(&[stashed, pin::ids()].concat());
         crate::ui::refresh();
         saved.is_ok()
     }
 
-    fn start_guard(&mut self) {
+    /// Starts the second LoopWin, unless it runs already.
+    pub fn start_guard(&mut self) {
         let runs = self.guard.as_mut().is_some_and(|g| matches!(g.try_wait(), Ok(None)));
         if !runs && let Ok(exe) = std::env::current_exe() {
             let id = std::process::id().to_string();
@@ -404,7 +412,9 @@ impl Keeper {
             let windows = win::ordinary_windows();
             let is_under = |w: &Stashed| {
                 let strip = w.hidden.intersection(&w.screen.work_area);
-                let is_there = |o: &&HWND| !contains(**o) && win::placement(**o).frame.intersects(&strip);
+                // A small pinned window may be in front of the video
+                let counts = |o: HWND| !contains(o) && (!pin::contains(o as WindowId) || win::covers(o, &w.screen));
+                let is_there = |o: &&HWND| counts(**o) && win::placement(**o).frame.intersects(&strip);
                 windows.iter().find(is_there).is_some_and(|&o| win::covers(o, &w.screen))
             };
             let hidden = with_stash(|s| s.windows.clone()).into_iter().filter(|w| !w.is_out);
@@ -513,6 +523,9 @@ impl Keeper {
             let slide = |step: &Step| s.get(step.id).map(Slide::to_place);
             steps.iter().filter_map(slide).collect()
         });
+        if let Some(s) = steps.iter().find(|s| s.out) {
+            pin::lift(s.id as HWND);
+        }
         match steps.iter().find(|s| s.out) {
             Some(s) if focus => mover::focus(s.id as HWND),
             Some(s) => {

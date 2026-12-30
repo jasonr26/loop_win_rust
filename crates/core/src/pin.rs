@@ -1,0 +1,69 @@
+//! Windows that stay in front of all others.
+
+use std::path::Path;
+use std::{fs, io};
+
+use serde::{Deserialize, Serialize};
+
+use crate::geometry::Rect;
+use crate::session::WindowId;
+use crate::settings;
+
+/// How often in a row a window is put on top again that something else takes down.
+const PATIENCE: u32 = 5;
+/// In milliseconds. After a longer time it starts over, for example when a video leaves the full screen now and then.
+const IN_A_ROW: u64 = 1500;
+
+/// A window that LoopWin keeps on top, as the file knows it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pinned {
+    pub id: WindowId,
+    /// Windows uses the numbers of closed windows again.
+    pub process: u32,
+}
+
+/// The windows to take down again if LoopWin crashes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct File {
+    pub windows: Vec<Pinned>,
+}
+
+impl File {
+    pub fn load(path: &Path) -> Self {
+        fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+    }
+
+    pub fn save(&self, path: &Path) -> io::Result<()> {
+        settings::write_file(path, &serde_json::to_string_pretty(self)?)
+    }
+}
+
+/// Counts how often a window doesn't stay on top. Some apps turn that off themselves, and then it is their choice.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Losses {
+    count: u32,
+    last: u64,
+}
+
+impl Losses {
+    /// Returns whether to put the window on top again. Times are in milliseconds.
+    pub fn again(&mut self, now: u64) -> bool {
+        self.count = if now.saturating_sub(self.last) > IN_A_ROW { 1 } else { self.count + 1 };
+        self.last = now;
+        self.count <= PATIENCE
+    }
+}
+
+/// What a border goes around. It is right outside the window, but along an edge of the screen nobody would see it there,
+/// so on that side it moves in.
+pub fn inside_border(window: &Rect, area: &Rect, border: f64) -> Rect {
+    // One that reaches far past the edge has no side there
+    let missing = |room: f64| if room > -2.0 { (border - room).max(0.0) } else { 0.0 };
+    window.inset(
+        missing(window.x - area.x),
+        missing(window.y - area.y),
+        missing(area.right() - window.right()),
+        missing(area.bottom() - window.bottom()),
+    )
+}

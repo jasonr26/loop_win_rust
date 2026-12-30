@@ -6,6 +6,7 @@ language.name = 繁體中文
 page.guide = 使用指南
 page.snap = 輕甩分屏
 page.stash = 靠邊收起
+page.pin = 視窗置頂
 page.drag = 拖曳分屏
 page.general = 一般
 page.appearance = 外觀
@@ -39,10 +40,10 @@ restore.keys = 還原預設按鍵
 restore.done = 已還原預設值。
 back-to = 還原為 {value}
 
-# ---- 觸發鍵，「輕甩分屏」和「靠邊收起」兩頁相同
+# ---- 觸發鍵，「輕甩分屏」、「靠邊收起」和「視窗置頂」三頁相同
 trigger.title = 1.  按住觸發鍵
-trigger.shared = 「輕甩分屏」和「靠邊收起」共用觸發鍵。
-trigger.shared.more = 在這裡變更觸發鍵，兩項功能都會同步更新。
+trigger.shared = 「輕甩分屏」、「靠邊收起」和「視窗置頂」共用觸發鍵。
+trigger.shared.more = 變更後，三項功能同時生效。
 trigger.mouse = 滑鼠觸發鍵
 trigger.keyboard = 鍵盤觸發鍵
 trigger.press-button = 請按下要使用的滑鼠按鍵或鍵盤按鍵
@@ -61,7 +62,7 @@ trigger.delay.note = 圓環出現前就可以移動滑鼠或按鍵。
 trigger.moves = 目標視窗
 trigger.moves.pointer = 指標下的視窗
 trigger.moves.focused = 使用中的視窗
-trigger.moves.note = 使用這個觸發鍵時，分割畫面和收起視窗的動作都會套用到這裡選定的視窗。
+trigger.moves.note = 使用這個觸發鍵時，分割畫面、收起和置頂的動作都會套用到這裡選定的視窗。
 trigger.remove = 移除這個觸發鍵
 trigger.taken = {keys} 已指派給另一個觸發鍵。請先清除該項設定。
 trigger.looking = 正在尋找羅技滑鼠……
@@ -118,6 +119,12 @@ stash.now.one = 已收起 1 個視窗
 stash.now.many = 已收起 {n} 個視窗
 stash.back.one = 取回
 stash.back.many = 全部取回
+
+# ---- 視窗置頂
+pin.intro = 讓視窗一直顯示在最前面，適合看影片、開會或做筆記。
+pin.press.note = 按住觸發鍵，再按下方的按鍵。按一下該按鍵即可變更設定。
+pin.same-key.does = 取消置頂
+pin.border.note = 置頂後，視窗框線會使用輔色。設為 0 可隱藏框線。
 
 # ---- 拖曳分屏
 drag.title = 拖曳分屏
@@ -260,6 +267,10 @@ guide.back.1 = 將指標移到窄邊上，視窗會暫時滑出。移開指標�
 guide.back.2 = 按住觸發鍵，再按：
 guide.back.one = 取回此視窗（移開指標後不再收起）
 guide.back.all = 取回所有收起的視窗
+guide.pin.note = 按住觸發鍵，按一下對應的按鍵，再放開觸發鍵。視窗會一直顯示在最前面。
+guide.pin.key = 置頂或取消置頂
+guide.pin.1 = 置頂的視窗帶有輔色框線。
+guide.pin.2 = 收起的視窗也可以置頂，滑出時會顯示在最前面。
 guide.drag.off = 預設關閉。
 guide.drag = 把視窗拖到邊緣
 guide.drag.1 = 將視窗拖到螢幕邊緣後放開。拖到左側或右側可占半個螢幕，拖到四角可占螢幕的四分之一。
@@ -268,7 +279,7 @@ guide.keyboard = 只用鍵盤
 guide.keyboard.1 = 按一次快速鍵（例如 Ctrl + Alt + ←）就能移動目前的視窗。圓環開啟時，也可以用方向鍵選擇位置。
 guide.good-to-know = 小提示
 guide.good-to-know.1 = LoopWin 在背景執行，圖示在時鐘旁邊：按一下開啟設定，按右鍵可以暫停或結束。
-guide.good-to-know.2 = 結束 LoopWin 時，所有收起的視窗都會重新顯示。
+guide.good-to-know.2 = 結束 LoopWin 時，收起的視窗都會重新顯示，置頂的視窗會取消置頂。
 guide.open = 開啟「{page}」
 
 # ---- 關於
@@ -359,9 +370,10 @@ notice.path-refused = Windows 不允許變更 Path 環境變數。
 notice.no-window = 設定視窗無法在這台電腦上開啟，將改為開啟設定檔。
 notice.not-saved = 無法儲存設定：{problem}
 notice.no-keyboard = Windows 不允許 LoopWin 偵測按鍵。請嘗試重新啟動 LoopWin。
-notice.not-responding = 那個視窗沒有回應，因此無法移動。
-notice.administrator = 該視窗正以系統管理員身分執行。LoopWin 也必須以系統管理員身分執行，才能移動該視窗。
+notice.not-responding = 那個視窗沒有回應，因此未做變更。
+notice.administrator = 該視窗正以系統管理員身分執行。LoopWin 也必須以系統管理員身分執行，才能操作該視窗。
 notice.no-program = LoopWin 無法從 Windows 取得該視窗所屬的程式，因此無法收起視窗。
+notice.pin-not-saved = 視窗沒有置頂，因為 LoopWin 無法儲存之後取消置頂所需的記錄。
 notice.stash-not-saved = 視窗沒有收起，因為 LoopWin 無法儲存它原來的位置。
 
 # ---- 終端機中的指令。指令本身在所有語言中都相同。
@@ -371,7 +383,7 @@ command.help.list = 顯示 run 可以執行的所有動作
 command.help.settings = 開啟設定
 command.help.pause = 暫停回應觸發鍵和快速鍵
 command.help.resume = 繼續回應觸發鍵和快速鍵
-command.help.quit = 取回收起的視窗並結束
+command.help.quit = 取回收起的視窗，取消置頂並結束
 command.unknown = 無法辨識指令「{word}」。
 command.unknown-action = 無法辨識動作「{word}」。執行 loopwin list 可查看所有動作。
 command.similar = 你是不是想輸入 {word}？
@@ -409,6 +421,7 @@ action.MaximizeWidth = 寬度最大化
 action.FillAvailableSpace = 填滿可用空間
 action.Center = 置中
 action.RaisedCenter = 置中偏上
+action.Pin = 置頂或取消置頂
 action.Minimize = 最小化
 action.MinimizeOthers = 最小化其他視窗
 action.Close = 關閉

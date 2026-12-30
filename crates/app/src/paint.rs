@@ -43,6 +43,10 @@ pub enum Icon {
     },
     Minimize,
     Close,
+    /// A pin, with a line through it if that takes it off.
+    Pin {
+        takes_off: bool,
+    },
     /// Degrees clockwise from up.
     Arrow(f64),
     /// There is no window to move.
@@ -270,6 +274,21 @@ fn icon(p: &mut Pixel, x: f64, y: f64, ring: &Ring, base: [f64; 3], solid: f64) 
         Icon::Close => {
             let d = segment(x, y, (-6.0, -6.0), (6.0, 6.0)).min(segment(x, y, (6.0, -6.0), (-6.0, 6.0)));
             fill(stroke(d), ink, 1.0);
+        }
+        Icon::Pin { takes_off } => {
+            // Leans to the right, with its needle at the bottom left
+            let (sin, cos) = 40f64.to_radians().sin_cos();
+            let (u, v) = (x * cos + y * sin, y * cos - x * sin);
+            let color = if takes_off { ink } else { accent };
+            fill(rounded_rect(u, v + 8.0, 4.6, 1.5, 1.2), color, 1.0);
+            fill(rounded_rect(u, v + 3.5, 2.9, 4.5, 0.6), color, 1.0);
+            fill(rounded_rect(u, v - 1.2, 5.8, 1.5, 1.2), color, 1.0);
+            fill(segment(u, v, (0.0, 2.0), (0.0, 9.0)) - 0.8, color, 1.0);
+            if takes_off {
+                let line = segment(x, y, (-8.0, -8.0), (8.0, 8.0));
+                fill(line - 2.6, base, 1.0);
+                fill(stroke(line), ink, 1.0);
+            }
         }
         Icon::Arrow(degrees) => {
             let (sin, cos) = degrees.to_radians().sin_cos();

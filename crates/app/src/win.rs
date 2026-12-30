@@ -206,6 +206,12 @@ pub fn is_maximized(window: HWND) -> bool {
     unsafe { IsZoomed(window) != 0 }
 }
 
+/// Whether a window stays in front of the ordinary ones.
+pub fn is_on_top(window: HWND) -> bool {
+    // SAFETY: a stale handle gives zero
+    unsafe { GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 }
+}
+
 pub fn placement(window: HWND) -> Placement {
     let maximized = is_maximized(window);
     if maximized {

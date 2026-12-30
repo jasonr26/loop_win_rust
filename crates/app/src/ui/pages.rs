@@ -1,5 +1,5 @@
-//! The pages for the functions of LoopWin and for how it works. Snap and Stash are built alike, and the guide follows
-//! the same order.
+//! The pages for the functions of LoopWin and for how it works. Snap, Stash and Pin are built alike, and the guide
+//! follows the same order.
 
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
@@ -72,10 +72,11 @@ impl App {
         PictureKeys {
             triggers,
             stash: keys_for(s, Direction::StashLeft).map_or_else(|| t("page.stash").into(), text::keys),
+            pin: keys_for(s, Direction::Pin).map_or_else(|| t("page.pin").into(), text::keys),
         }
     }
 
-    /// The first part of Snap and Stash. It is the same on both, and says so.
+    /// The first part of Snap, Stash and Pin. It is the same on all of them, and says so.
     fn triggers(&mut self, ui: &mut Ui) {
         ui.add_space(12.0);
         ui.label(bold(t("trigger.title")));
@@ -242,25 +243,7 @@ impl App {
 
         section(ui, t("stash.press"), t("stash.press.note"));
         card(ui, |ui| {
-            for (i, direction) in STASH_EDGES.into_iter().chain([Direction::Unstash, Direction::UnstashAll]).enumerate()
-            {
-                ui.push_id(("stash", i), |ui| {
-                    let keys = keys_for(&self.settings, direction).unwrap_or_default().to_owned();
-                    let open = self.open_row == Some(i);
-                    let left = |ui: &mut Ui| match keys.as_str() {
-                        "" => _ = ui.weak(t("no-key")),
-                        keys => keycaps(ui, keys),
-                    };
-                    if action_row(ui, open, &text::keys(&keys), &direction.into(), left) {
-                        self.close_rows();
-                        self.open_row = if open { None } else { Some(i) };
-                    }
-                    if open {
-                        tray(ui, |ui| self.recorder(ui, Slot::StashKey(direction), &keys));
-                    }
-                });
-                line(ui);
-            }
+            self.key_rows(ui, &[&STASH_EDGES[..], &[Direction::Unstash, Direction::UnstashAll]].concat());
             let edges = STASH_EDGES.map(|d| keys_for(&self.settings, d).filter(|k| !k.contains('+')));
             if edges.iter().any(Option::is_some) {
                 fact_row(ui, t("stash.one-more"), |ui| {
@@ -302,6 +285,46 @@ impl App {
                     stash::ask_for_all_back();
                 }
             }
+        });
+    }
+
+    /// What some keys do while the trigger is held. A click on a row changes its key.
+    fn key_rows(&mut self, ui: &mut Ui, directions: &[Direction]) {
+        for (i, &direction) in directions.iter().enumerate() {
+            ui.push_id(("key for", i), |ui| {
+                let keys = keys_for(&self.settings, direction).unwrap_or_default().to_owned();
+                let open = self.open_row == Some(i);
+                let left = |ui: &mut Ui| match keys.as_str() {
+                    "" => _ = ui.weak(t("no-key")),
+                    keys => keycaps(ui, keys),
+                };
+                if action_row(ui, open, &text::keys(&keys), &direction.into(), left) {
+                    self.close_rows();
+                    self.open_row = if open { None } else { Some(i) };
+                }
+                if open {
+                    tray(ui, |ui| self.recorder(ui, Slot::KeyFor(direction), &keys));
+                }
+            });
+            line(ui);
+        }
+    }
+
+    pub fn pin_page(&mut self, ui: &mut Ui) {
+        ui.label(t("pin.intro"));
+        self.triggers(ui);
+
+        section(ui, t("stash.press"), t("pin.press.note"));
+        card(ui, |ui| {
+            self.key_rows(ui, &[Direction::Pin]);
+            fact_row(ui, t("pin.same-key.does"), |ui| _ = ui.label(bold(t("stash.same-key"))));
+        });
+
+        let s = &mut self.settings;
+        section(ui, t("options"), "");
+        card(ui, |ui| {
+            slider(ui, t("stash.border"), &mut s.pin_border, DEFAULTS.pin_border, 0.0..=10.0, " px");
+            note(ui, t("pin.border.note"));
         });
     }
 
@@ -820,6 +843,25 @@ impl App {
                 }
                 key_line(ui, Direction::Unstash, "guide.back.one");
                 key_line(ui, Direction::UnstashAll, "guide.back.all");
+            });
+        });
+
+        section(ui, Page::Pin.name(), t("guide.pin.note"));
+        card(ui, |ui| {
+            topic(ui, Topic::Open, "guide.hold", &mut |ui| {
+                ui.label(bold(t("guide.stash.same")));
+                for keys in [&s.click_trigger, &s.hold_trigger] {
+                    if !keys.is_empty() {
+                        ui.horizontal(|ui| trigger_caps(ui, keys));
+                    }
+                }
+                open(ui, Page::Pin, &open_name(Page::Pin));
+            });
+            line(ui);
+            topic(ui, Topic::Pin, "guide.tuck", &mut |ui| {
+                key_line(ui, Direction::Pin, "guide.pin.key");
+                ui.label(t("guide.pin.1"));
+                ui.label(t("guide.pin.2"));
             });
         });
 

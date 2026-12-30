@@ -9,6 +9,7 @@ pub mod hidpp;
 pub mod input;
 pub mod keys;
 pub mod mice;
+pub mod pin;
 pub mod report;
 pub mod session;
 pub mod settings;

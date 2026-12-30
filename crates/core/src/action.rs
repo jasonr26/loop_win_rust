@@ -26,6 +26,7 @@ directions! {
         FillAvailableSpace,
         Center,
         RaisedCenter,
+        Pin,
         Minimize,
         MinimizeOthers,
         Close,
@@ -195,7 +196,7 @@ impl Direction {
 
     /// Whether it puts the window somewhere that can be previewed.
     pub fn has_frame(self) -> bool {
-        !(matches!(self, NoAction | Minimize | MinimizeOthers | Close | Cycle | UnstashAll)
+        !(matches!(self, NoAction | Pin | Minimize | MinimizeOthers | Close | Cycle | UnstashAll)
             || self.switches_screen()
             || self.moves_focus())
     }

@@ -10,6 +10,7 @@ language.name = English
 page.guide = Guide
 page.snap = Snap
 page.stash = Stash
+page.pin = Pin
 page.drag = Drag
 page.general = General
 page.appearance = Appearance
@@ -43,10 +44,10 @@ restore.keys = Restore default keys
 restore.done = The defaults are back.
 back-to = Back to {value}
 
-# ---- The trigger box, which is the same on Snap and Stash
+# ---- The trigger box, which is the same on Snap, Stash and Pin
 trigger.title = 1.  Hold a trigger
-trigger.shared = Snap and Stash use the same triggers.
-trigger.shared.more = A change here counts for both.
+trigger.shared = Snap, Stash and Pin use the same triggers.
+trigger.shared.more = Changes here count for all.
 trigger.mouse = Mouse trigger
 trigger.keyboard = Keyboard trigger
 trigger.press-button = Press the mouse button or keys now
@@ -65,7 +66,7 @@ trigger.delay.note = You can already move or press a key before it shows.
 trigger.moves = Moves
 trigger.moves.pointer = The window under the pointer
 trigger.moves.focused = The window in use
-trigger.moves.note = The window that this trigger snaps or stashes.
+trigger.moves.note = The window that this trigger snaps, stashes or pins.
 trigger.remove = Remove this trigger
 trigger.taken = {keys} is already the other trigger. Clear it there first.
 trigger.looking = Looking for Logitech mice...
@@ -122,6 +123,12 @@ stash.now.one = 1 window is stashed now
 stash.now.many = {n} windows are stashed now
 stash.back.one = Bring it back
 stash.back.many = Bring them back
+
+# ---- Pin
+pin.intro = Keep a window in front of all others, such as a video, a call or your notes.
+pin.press.note = Keep holding the trigger and press the key. Click it to change it.
+pin.same-key.does = Unpin the window
+pin.border.note = The line around a pinned window, in your accent color. 0 hides it.
 
 # ---- Drag
 drag.title = Snap by dragging
@@ -264,6 +271,10 @@ guide.back.1 = Point at the strip, and the window slides out. Move away, and it 
 guide.back.2 = With the trigger held:
 guide.back.one = Bring it back for good
 guide.back.all = Bring all stashed windows back
+guide.pin.note = Hold, press a key, let go. The window stays in front of all others.
+guide.pin.key = Pin or unpin the window
+guide.pin.1 = A border in your accent color shows that a window is pinned.
+guide.pin.2 = A stashed window can be pinned too. It then slides out in front of everything.
 guide.drag.off = Off at first.
 guide.drag = Drag a window to an edge
 guide.drag.1 = Drag it to an edge of the screen and let go. Sides give halves, and corners quarters.
@@ -272,7 +283,7 @@ guide.keyboard = Use only the keyboard
 guide.keyboard.1 = Place the window you are using with one press, such as Ctrl + Alt + Left. While the ring is open, the arrow keys work too.
 guide.good-to-know = Good to know
 guide.good-to-know.1 = LoopWin runs in the background. Its icon is next to the clock: click it for the settings, right-click it to pause or quit.
-guide.good-to-know.2 = Stashed windows come back when you quit LoopWin.
+guide.good-to-know.2 = When you quit LoopWin, stashed windows come back and pinned ones are unpinned.
 guide.open = Open {page}
 
 # ---- About
@@ -363,9 +374,10 @@ notice.path-refused = Windows didn't allow changing the Path.
 notice.no-window = The settings window can't open on this PC. Opening the settings file instead.
 notice.not-saved = The settings could not be saved: {problem}
 notice.no-keyboard = Windows didn't let LoopWin listen to the keyboard. Try starting it again.
-notice.not-responding = That window isn't responding, so it couldn't be moved.
-notice.administrator = That window runs as administrator, so LoopWin can only move it if it does too.
+notice.not-responding = That window isn't responding, so nothing was changed.
+notice.administrator = That window runs as administrator, so LoopWin can only change it if it does too.
 notice.no-program = That window can't be stashed, because Windows doesn't tell which program it belongs to.
+notice.pin-not-saved = The window wasn't pinned, because LoopWin couldn't save a note to unpin it later.
 notice.stash-not-saved = The window wasn't stashed, because LoopWin couldn't save where it belongs.
 
 # ---- Commands in a terminal. The commands themselves are the same in every language.
@@ -375,7 +387,7 @@ command.help.list = Shows everything that run can do
 command.help.settings = Opens the settings
 command.help.pause = Stops listening to the triggers and shortcuts
 command.help.resume = Listens again
-command.help.quit = Brings stashed windows back and quits
+command.help.quit = Brings stashed windows back, unpins the others and quits
 command.unknown = LoopWin doesn't know the command "{word}".
 command.unknown-action = LoopWin doesn't know the action "{word}". See them all with: loopwin list
 command.similar = Did you mean {word}?
@@ -413,6 +425,7 @@ action.MaximizeWidth = Maximize width
 action.FillAvailableSpace = Fill available space
 action.Center = Center
 action.RaisedCenter = Center, slightly raised
+action.Pin = Pin or unpin
 action.Minimize = Minimize
 action.MinimizeOthers = Minimize other windows
 action.Close = Close

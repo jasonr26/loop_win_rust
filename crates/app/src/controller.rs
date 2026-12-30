@@ -34,7 +34,7 @@ use crate::shared::{
 use crate::stash::{self, Keeper};
 use crate::tray::{Choice, Tray};
 use crate::win::{self, wide};
-use crate::{accent, command, hid, hooks, startup, ui, updates};
+use crate::{accent, command, hid, hooks, pin, startup, ui, updates};
 
 pub const CLASS: &str = "LoopWinMain";
 /// Posted to ourselves when Explorer restarted.
@@ -74,6 +74,7 @@ pub fn run() {
         drag: None,
         is_dragging: false,
         stash: Keeper::start(),
+        pins: pin::Keeper::start(),
         settings: shared::settings(),
         notice_about_update: false,
     };
@@ -204,6 +205,7 @@ struct App {
     /// Whether any window is being dragged or resized, also one that LoopWin leaves alone.
     is_dragging: bool,
     stash: Keeper,
+    pins: pin::Keeper,
     /// As they were when the menu opened.
     settings: Arc<Settings>,
     /// Whether the last message from the tray icon was about an update.
@@ -229,6 +231,7 @@ impl App {
             self.follow_drag();
             self.is_dragging &= win::is_any_button_held();
             self.stash.tick(self.open.is_some() || self.is_dragging);
+            self.pins.tick();
 
             let busy = self.open.is_some() || self.is_dragging || self.overlay.is_animating();
             BUSY.store(busy, Ordering::Relaxed);
@@ -252,7 +255,7 @@ impl App {
             };
             // SAFETY: waits for messages only, so there are no handles to pass
             unsafe {
-                let wait = wait.min(self.stash.wait());
+                let wait = wait.min(self.stash.wait()).min(self.pins.wait());
                 MsgWaitForMultipleObjectsEx(0, std::ptr::null(), wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             }
         }
@@ -343,6 +346,7 @@ impl App {
     fn quit(&mut self) -> ! {
         self.tray.remove();
         self.stash.stop();
+        self.pins.stop();
         shared::save_settings();
         win::pause_windows_snapping(false);
         hid::stop();
@@ -476,6 +480,13 @@ impl App {
         }
         let (Some(window), Some(action)) = (&s.window, &s.action) else { return };
         if action.direction == NoAction {
+            return;
+        }
+        if action.direction == Pin {
+            self.stash.start_guard();
+            if pin::toggle(window.id as HWND) {
+                shared::count(Pin);
+            }
             return;
         }
         if action.direction.moves_focus() {
@@ -768,6 +779,7 @@ pub fn look(s: &Session, origin: (i32, i32), scale: f64, settings: &Settings) ->
         Some(UnstashAll) => Icon::None,
         _ if s.window.is_none() && s.again.is_none() => Icon::Warning,
         None | Some(NoAction) => Icon::None,
+        Some(Pin) => Icon::Pin { takes_off: s.window.as_ref().is_some_and(|w| pin::contains(w.id)) },
         Some(Minimize | MinimizeOthers) => Icon::Minimize,
         Some(Close) => Icon::Close,
         Some(d @ (StashLeft | StashRight | StashBottom)) => angle_of(&d.into(), None).map_or(Icon::None, Icon::Arrow),

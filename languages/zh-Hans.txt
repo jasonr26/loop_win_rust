@@ -6,6 +6,7 @@ language.name = 简体中文
 page.guide = 使用指南
 page.snap = 轻甩分屏
 page.stash = 靠边收起
+page.pin = 窗口置顶
 page.drag = 拖动分屏
 page.general = 常规
 page.appearance = 外观
@@ -39,10 +40,10 @@ restore.keys = 恢复默认按键
 restore.done = 已恢复默认设置。
 back-to = 恢复为 {value}
 
-# ---- 触发键，“轻甩分屏”和“靠边收起”两页相同
+# ---- 触发键，“轻甩分屏”“靠边收起”和“窗口置顶”三页相同
 trigger.title = 1.  按住触发键
-trigger.shared = “轻甩分屏”和“靠边收起”共用触发键。
-trigger.shared.more = 在这里更改触发键，两项功能都会同步更新。
+trigger.shared = “轻甩分屏”“靠边收起”和“窗口置顶”共用触发键。
+trigger.shared.more = 更改后，三项功能同时生效。
 trigger.mouse = 鼠标触发键
 trigger.keyboard = 键盘触发键
 trigger.press-button = 请按下要使用的鼠标键或键盘按键
@@ -61,7 +62,7 @@ trigger.delay.note = 圆环出现前就可以移动鼠标或按键。
 trigger.moves = 目标窗口
 trigger.moves.pointer = 指针下的窗口
 trigger.moves.focused = 正在使用的窗口
-trigger.moves.note = 用此触发键分屏或收起窗口时，会操作这里选定的窗口。
+trigger.moves.note = 用此触发键分屏、收起或置顶窗口时，会操作这里选定的窗口。
 trigger.remove = 移除这个触发键
 trigger.taken = {keys} 已分配给另一个触发键。请先清除那项设置。
 trigger.looking = 正在查找罗技鼠标……
@@ -118,6 +119,12 @@ stash.now.one = 已收起 1 个窗口
 stash.now.many = 已收起 {n} 个窗口
 stash.back.one = 取回
 stash.back.many = 全部取回
+
+# ---- 窗口置顶
+pin.intro = 让窗口始终显示在最前面，适合看视频、开会或记笔记。
+pin.press.note = 按住触发键，再按下方的键。单击该键即可更改设置。
+pin.same-key.does = 取消置顶
+pin.border.note = 置顶后，窗口边框使用主题色。设为 0 可隐藏边框。
 
 # ---- 拖动分屏
 drag.title = 拖动分屏
@@ -260,6 +267,10 @@ guide.back.1 = 将指针移到窄边上，窗口会暂时滑出。移开指针�
 guide.back.2 = 按住触发键，再按：
 guide.back.one = 取回此窗口（移开指针后不再收起）
 guide.back.all = 取回所有收起的窗口
+guide.pin.note = 按住触发键，按一下对应的键，再松开触发键。窗口会始终显示在最前面。
+guide.pin.key = 置顶或取消置顶
+guide.pin.1 = 置顶的窗口带有主题色边框。
+guide.pin.2 = 收起的窗口也可以置顶，滑出时会显示在最前面。
 guide.drag.off = 默认关闭。
 guide.drag = 把窗口拖到边缘
 guide.drag.1 = 把窗口拖到屏幕边缘后松开。拖到左侧或右侧可占半屏，拖到四角可占四分之一屏。
@@ -268,7 +279,7 @@ guide.keyboard = 只用键盘
 guide.keyboard.1 = 按一次快捷键（如 Ctrl + Alt + ←）就能移动当前窗口。圆环打开时，也可以用方向键选择位置。
 guide.good-to-know = 小提示
 guide.good-to-know.1 = LoopWin 在后台运行，图标在时钟旁边：单击打开设置，右键单击可以暂停或退出。
-guide.good-to-know.2 = 退出 LoopWin 时，所有收起的窗口都会重新显示。
+guide.good-to-know.2 = 退出 LoopWin 时，收起的窗口都会重新显示，置顶的窗口会取消置顶。
 guide.open = 打开“{page}”
 
 # ---- 关于
@@ -359,9 +370,10 @@ notice.path-refused = Windows 不允许修改 Path 环境变量。
 notice.no-window = 设置窗口无法在这台电脑上打开，将改为打开设置文件。
 notice.not-saved = 无法保存设置：{problem}
 notice.no-keyboard = Windows 不允许 LoopWin 检测按键。请尝试重启 LoopWin。
-notice.not-responding = 那个窗口没有响应，因此无法移动。
-notice.administrator = 该窗口以管理员身份运行。LoopWin 也需要以管理员身份运行才能移动它。
+notice.not-responding = 那个窗口没有响应，因此未做更改。
+notice.administrator = 该窗口以管理员身份运行。LoopWin 也需要以管理员身份运行才能操作它。
 notice.no-program = LoopWin 无法从 Windows 获取该窗口所属的程序，因此无法收起窗口。
+notice.pin-not-saved = 窗口没有置顶，因为 LoopWin 无法保存之后取消置顶所需的记录。
 notice.stash-not-saved = 窗口没有收起，因为 LoopWin 无法保存它原来的位置。
 
 # ---- 终端中的命令。命令本身在所有语言中都相同。
@@ -371,7 +383,7 @@ command.help.list = 显示 run 可以执行的所有操作
 command.help.settings = 打开设置
 command.help.pause = 暂停响应触发键和快捷键
 command.help.resume = 恢复响应触发键和快捷键
-command.help.quit = 取回收起的窗口并退出
+command.help.quit = 取回收起的窗口，取消置顶并退出
 command.unknown = 无法识别命令“{word}”。
 command.unknown-action = 无法识别操作“{word}”。运行 loopwin list 查看所有操作。
 command.similar = 你是不是想输入 {word}？
@@ -409,6 +421,7 @@ action.MaximizeWidth = 宽度最大化
 action.FillAvailableSpace = 填满可用空间
 action.Center = 居中
 action.RaisedCenter = 居中偏上
+action.Pin = 置顶或取消置顶
 action.Minimize = 最小化
 action.MinimizeOthers = 最小化其他窗口
 action.Close = 关闭

@@ -36,6 +36,16 @@ pub fn page(painter: &egui::Painter, area: Rect, page: Page, ink: Color32) {
             painter.rect_filled(block(16.0, 7.0, 7.5, 10.0), 2.0 * s, ink.gamma_multiply(0.25));
             painter.rect_stroke(block(4.0, 7.0, 12.0, 10.0), 2.0 * s, pen, StrokeKind::Middle);
         }
+        Page::Pin => {
+            // A pin that leans to the right
+            let (sin, cos) = 40f32.to_radians().sin_cos();
+            let p = |x: f32, y: f32| c + vec2(x * cos - y * sin, x * sin + y * cos) * s;
+            painter.line_segment([p(-3.8, -8.6), p(3.8, -8.6)], pen);
+            painter.add(egui::Shape::line(vec![p(-2.4, -8.6), p(-2.4, -2.6), p(-5.0, 0.6)], pen));
+            painter.add(egui::Shape::line(vec![p(2.4, -8.6), p(2.4, -2.6), p(5.0, 0.6)], pen));
+            painter.line_segment([p(-5.0, 0.6), p(5.0, 0.6)], pen);
+            painter.line_segment([p(0.0, 0.6), p(0.0, 8.4)], pen);
+        }
         Page::Drag => {
             // A window that goes to one side
             painter.rect_stroke(block(4.0, 5.0, 16.0, 14.0), 2.0 * s, pen, StrokeKind::Middle);
@@ -97,6 +107,14 @@ pub fn action(painter: &egui::Painter, area: Rect, action: &Action, ink: Color32
     };
     match action.direction {
         Minimize | MinimizeOthers => _ = painter.line_segment([c + vec2(-4.0, 2.5), c + vec2(4.0, 2.5)], pen),
+        Pin => {
+            let (sin, cos) = 40f32.to_radians().sin_cos();
+            let p = |x: f32, y: f32| c + vec2(x * cos - y * sin, x * sin + y * cos);
+            painter.line_segment([p(-2.4, -5.2), p(2.4, -5.2)], pen);
+            painter.line_segment([p(0.0, -5.2), p(0.0, 0.0)], Stroke::new(3.2, accent));
+            painter.line_segment([p(-3.4, 0.0), p(3.4, 0.0)], pen);
+            painter.line_segment([p(0.0, 0.0), p(0.0, 5.0)], Stroke::new(1.3, accent));
+        }
         Close => {
             painter.line_segment([c + vec2(-3.0, -3.0), c + vec2(3.0, 3.0)], pen);
             painter.line_segment([c + vec2(3.0, -3.0), c + vec2(-3.0, 3.0)], pen);

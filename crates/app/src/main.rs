@@ -33,6 +33,8 @@ mod overlay;
 #[cfg(windows)]
 mod paint;
 #[cfg(windows)]
+mod pin;
+#[cfg(windows)]
 mod shared;
 #[cfg(windows)]
 mod startup;

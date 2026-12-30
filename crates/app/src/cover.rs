@@ -18,7 +18,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::shared::lock;
 use crate::win::{self, wide};
-use crate::{accent, shared};
+use crate::{accent, mark, shared};
 
 const CLASS: &str = "LoopWinCover";
 const MARK_CLASS: &str = "LoopWinMark";
@@ -246,6 +246,29 @@ pub fn hide_only(away: &[WindowId]) {
             true if visible => cover.hide(),
             false if !visible => cover.show(HWND_TOPMOST),
             _ => {}
+        }
+    }
+}
+
+/// Puts strips in front of pinned windows again. One that is clicked goes in front of everything else.
+pub fn keep_in_front_of(pinned: &[WindowId]) {
+    if pinned.is_empty() {
+        return;
+    }
+    let covers: Vec<(WindowId, HWND)> = lock(&COVERS).iter().map(|(id, c)| (*id, c.window as HWND)).collect();
+    for (id, window) in covers {
+        let is_behind = |other: HWND| !other.is_null() && pinned.contains(&(other as WindowId));
+        let mut other = window;
+        // SAFETY: a stale handle only makes these calls fail
+        unsafe {
+            while !other.is_null() && !is_behind(other) {
+                other = GetWindow(other, GW_HWNDPREV);
+            }
+            if !other.is_null() && IsWindowVisible(window) != 0 {
+                let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+                SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, flags);
+                mark::to_front(id);
+            }
         }
     }
 }

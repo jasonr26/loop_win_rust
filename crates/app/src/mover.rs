@@ -189,9 +189,8 @@ fn raise_with(window: HWND, more: SET_WINDOW_POS_FLAGS) {
     // SAFETY: a stale window handle only makes these calls fail
     unsafe {
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | more;
-        let on_top = GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
         // Windows ignores a plain request to go to the front from a program that isn't in use
-        for place in if on_top { &[HWND_TOPMOST][..] } else { &[HWND_TOPMOST, HWND_NOTOPMOST] } {
+        for place in if win::is_on_top(window) { &[HWND_TOPMOST][..] } else { &[HWND_TOPMOST, HWND_NOTOPMOST] } {
             SetWindowPos(window, *place, 0, 0, 0, 0, flags);
         }
     }
@@ -311,7 +310,7 @@ fn slide_all(slides: &[Slide]) {
         // Going to the back would end that it is always on top
         // SAFETY: a stale window handle only makes these calls fail
         unsafe {
-            if s.hides && GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST == 0 {
+            if s.hides && !win::is_on_top(window) {
                 let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
                 SetWindowPos(window, HWND_BOTTOM, 0, 0, 0, 0, flags);
             }
