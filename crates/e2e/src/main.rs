@@ -932,10 +932,28 @@ mod windows {
         c.check("its border stays on the screen", is_inside, format!(": {now:?}"));
         put_home(window);
         drag(window, 500, 300);
-        c.check("without a border while it is dragged", has_border(window).is_none(), String::new());
+        wait(30);
+        c.check(
+            "with its border while it is dragged",
+            has_border(window) == Some(true),
+            format!(": {:?}", has_border(window)),
+        );
+        // How far the border is behind, right after each step
+        let mut late = Vec::new();
+        for step in 1..=60 {
+            move_to(500 + step * 6, 300 + step * 2);
+            wait(8);
+            // SAFETY: the string outlives the call
+            let mark = edges(unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) });
+            let now = edges(window);
+            late.push(((mark[0] + mark[2]) - (now[0] + now[2])).abs() / 2);
+        }
+        let on_time = late.iter().filter(|&&d| d <= 1).count();
+        println!("       border in place at {on_time} of 60 steps, at most {:?} px behind", late.iter().max());
+        c.check("right around it", on_time >= 50, format!(": {late:?}"));
         drop_at(500, 300);
         wait(400);
-        c.check("and with one afterwards", has_border(window) == Some(true), format!(": {:?}", has_border(window)));
+        c.check("and afterwards", has_border(window) == Some(true), format!(": {:?}", has_border(window)));
         put_home(window);
 
         // As some apps do when a video leaves the full screen
