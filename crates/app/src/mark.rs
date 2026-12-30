@@ -20,7 +20,6 @@ use crate::{accent, cover, shared, win};
 
 /// Room for the shadow, at 100% scale.
 const MARGIN: f64 = 14.0;
-const BORDER: f64 = 3.0;
 
 /// The part of a stashed window that can be seen.
 #[derive(Clone, Copy, PartialEq)]
@@ -47,7 +46,21 @@ impl Strip {
 struct Mark {
     window: isize,
     strip: Strip,
+    look: Look,
+}
+
+/// What the settings say.
+#[derive(Clone, Copy, PartialEq)]
+struct Look {
+    /// At 100% scale.
+    border: f64,
     color: [u8; 3],
+}
+
+impl Look {
+    fn new(settings: &Settings) -> Self {
+        Self { border: settings.stash_border, color: accent::paint(settings).start }
+    }
 }
 
 static MARKS: LazyLock<Mutex<HashMap<WindowId, Mark>>> = LazyLock::new(Mutex::default);
@@ -60,7 +73,7 @@ pub fn prepare(id: WindowId, strip: Strip, on_top: bool) -> bool {
     if window.is_null() || strip.rect.area() <= 0.0 {
         return false;
     }
-    let new = Mark { window: window as isize, strip, color: accent::paint(&shared::settings()).start };
+    let new = Mark { window: window as isize, strip, look: Look::new(&shared::settings()) };
     let changed = known != Some(new);
     if changed {
         draw(&new, 0.0);
@@ -82,9 +95,9 @@ fn draw(mark: &Mark, alpha: f64) {
         rect: Rect { x: rect.x - x, y: rect.y - y, ..rect },
         edge,
         radius,
-        border: (BORDER * scale).round(),
+        border: (mark.look.border * scale).round().min(if edge == Edge::Bottom { rect.h } else { rect.w }),
         margin,
-        color: mark.color,
+        color: mark.look.color,
     };
     // SAFETY: plain GDI calls. The bitmap has w * h pixels, and everything made here is released.
     unsafe {
@@ -110,13 +123,13 @@ pub fn fade(id: WindowId, alpha: f64) {
     mark.iter().for_each(|m| draw(m, alpha));
 }
 
-/// Draws them again if the accent color changed.
-pub fn follow_accent(settings: &Settings) {
+/// Draws them again if the color or the width of the border changed.
+pub fn follow_settings(settings: &Settings) {
     if lock(&MARKS).is_empty() {
         return;
     }
-    let color = accent::paint(settings).start;
-    let changed = |m: &mut Mark| (m.color != color).then(|| (m.color = color, *m).1);
+    let look = Look::new(settings);
+    let changed = |m: &mut Mark| (m.look != look).then(|| (m.look = look, *m).1);
     let marks: Vec<Mark> = lock(&MARKS).values_mut().filter_map(changed).collect();
     marks.iter().for_each(|m| draw(m, 1.0));
 }

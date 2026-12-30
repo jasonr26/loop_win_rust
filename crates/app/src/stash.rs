@@ -381,7 +381,7 @@ impl Keeper {
         let away = self.check_places(&settings);
         cover::hide_only(&away);
         mark::hide_only(&away);
-        mark::follow_accent(&settings);
+        mark::follow_settings(&settings);
         let around = self.around(away);
         let steps = with_stash(|s| s.decide(&around));
         self.carry_out(&steps, settings.stash_focus);

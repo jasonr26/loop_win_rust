@@ -90,6 +90,8 @@ pub struct Settings {
     pub restore_on_drag: bool,
     /// How much of a stashed window can be seen, at 100% scale.
     pub stash_strip: f64,
+    /// How wide the border around the strip is. Without one, a shadow still shows where the strip is.
+    pub stash_border: f64,
     /// Tells settings that were offered the keys for the stash from older ones.
     pub has_stash_keys: bool,
     /// Whether a stashed window that slides out is ready to type in.
@@ -222,6 +224,7 @@ impl Default for Settings {
             windows_snaps_too: false,
             restore_on_drag: true,
             stash_strip: 20.0,
+            stash_border: 3.0,
             has_stash_keys: true,
             stash_focus: true,
             stash_outer_edge: false,
@@ -263,6 +266,7 @@ impl Settings {
         self.button_hold_ms = self.button_hold_ms.clamp(50, 1000);
         self.step_size = self.step_size.clamp(1.0, 500.0);
         self.stash_strip = self.stash_strip.clamp(1.0, 60.0);
+        self.stash_border = self.stash_border.clamp(0.0, 10.0);
         self.window_gap = self.window_gap.clamp(0.0, 200.0);
         self.screen_gap = self.screen_gap.clamp(0.0, 200.0);
         self.menu_thickness = self.menu_thickness.clamp(5.0, 35.0);
@@ -286,7 +290,7 @@ impl Settings {
             Part::Keyboard => copy!(shift_reverses_cycles step_size keybinds shortcuts has_stash_keys),
             Part::Behavior => copy!(
                 move_to_pointer_screen focus_after_move restart_cycles animation glide restore_on_drag drag_to_snap
-                windows_snaps_too stash_strip stash_focus stash_outer_edge stash_returns_home window_gap screen_gap
+                windows_snaps_too stash_strip stash_border stash_focus stash_outer_edge stash_returns_home window_gap screen_gap
                 ignore_fullscreen excluded_apps
             ),
             Part::Colors => copy!(accent_source accent use_gradient gradient glass),

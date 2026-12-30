@@ -857,6 +857,8 @@ impl App {
             line(ui);
             slider(ui, "Width of the strip", &mut s.stash_strip, DEFAULTS.stash_strip, 1.0..=60.0, " px");
             line(ui);
+            slider(ui, "Border width", &mut s.stash_border, DEFAULTS.stash_border, 0.0..=10.0, " px");
+            line(ui);
             toggle(ui, "Switch to the window when it slides out", &mut s.stash_focus);
             line(ui);
             toggle(ui, "Use the outer edge of all screens", &mut s.stash_outer_edge);
