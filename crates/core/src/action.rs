@@ -1,9 +1,10 @@
 use serde::{Deserialize, Serialize};
 
 use crate::geometry::Rect;
+use crate::text::t;
 
 macro_rules! directions {
-    ($($(#[$meta:meta])* $group:literal: [$($name:ident = $label:literal),* $(,)?]),* $(,)?) => {
+    ($($(#[$meta:meta])* $group:literal: [$($name:ident),* $(,)?]),* $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
         pub enum Direction {
             $($($name,)*)*
@@ -11,117 +12,111 @@ macro_rules! directions {
             Cycle,
         }
 
-        /// Every action a person can pick, in the order menus show them.
+        /// Every action a person can pick, in the order menus show them. Their names are in the language files.
         pub const GROUPS: &[(&str, &[Direction])] = &[$(($group, &[$(Direction::$name),*])),*];
-
-        impl Direction {
-            pub fn label(self) -> &'static str {
-                match self {
-                    $($(Direction::$name => $label,)*)*
-                    Direction::Custom => "Custom size",
-                    Direction::Cycle => "Cycle",
-                }
-            }
-        }
     };
 }
 
 directions! {
     "General": [
-        Maximize = "Maximize",
-        AlmostMaximize = "Almost maximize",
-        MaximizeHeight = "Maximize height",
-        MaximizeWidth = "Maximize width",
-        FillAvailableSpace = "Fill available space",
-        Center = "Center",
-        RaisedCenter = "Center, slightly raised",
-        Minimize = "Minimize",
-        MinimizeOthers = "Minimize other windows",
-        Close = "Close",
+        Maximize,
+        AlmostMaximize,
+        MaximizeHeight,
+        MaximizeWidth,
+        FillAvailableSpace,
+        Center,
+        RaisedCenter,
+        Minimize,
+        MinimizeOthers,
+        Close,
     ],
     "Halves": [
-        LeftHalf = "Left half",
-        RightHalf = "Right half",
-        TopHalf = "Top half",
-        BottomHalf = "Bottom half",
-        HorizontalCenterHalf = "Center half, tall",
-        VerticalCenterHalf = "Center half, wide",
+        LeftHalf,
+        RightHalf,
+        TopHalf,
+        BottomHalf,
+        HorizontalCenterHalf,
+        VerticalCenterHalf,
     ],
     "Quarters": [
-        TopLeftQuarter = "Top left quarter",
-        TopRightQuarter = "Top right quarter",
-        BottomLeftQuarter = "Bottom left quarter",
-        BottomRightQuarter = "Bottom right quarter",
+        TopLeftQuarter,
+        TopRightQuarter,
+        BottomLeftQuarter,
+        BottomRightQuarter,
     ],
     "Thirds": [
-        LeftThird = "Left third",
-        HorizontalCenterThird = "Center third, tall",
-        RightThird = "Right third",
-        LeftTwoThirds = "Left two thirds",
-        RightTwoThirds = "Right two thirds",
-        TopThird = "Top third",
-        VerticalCenterThird = "Center third, wide",
-        BottomThird = "Bottom third",
-        TopTwoThirds = "Top two thirds",
-        BottomTwoThirds = "Bottom two thirds",
+        LeftThird,
+        HorizontalCenterThird,
+        RightThird,
+        LeftTwoThirds,
+        RightTwoThirds,
+        TopThird,
+        VerticalCenterThird,
+        BottomThird,
+        TopTwoThirds,
+        BottomTwoThirds,
     ],
     "Fourths": [
-        FirstFourth = "First fourth",
-        SecondFourth = "Second fourth",
-        ThirdFourth = "Third fourth",
-        FourthFourth = "Last fourth",
-        LeftThreeFourths = "Left three fourths",
-        RightThreeFourths = "Right three fourths",
+        FirstFourth,
+        SecondFourth,
+        ThirdFourth,
+        FourthFourth,
+        LeftThreeFourths,
+        RightThreeFourths,
     ],
     "Screens": [
-        NextScreen = "Next screen",
-        PreviousScreen = "Previous screen",
-        LeftScreen = "Screen to the left",
-        RightScreen = "Screen to the right",
-        TopScreen = "Screen above",
-        BottomScreen = "Screen below",
+        NextScreen,
+        PreviousScreen,
+        LeftScreen,
+        RightScreen,
+        TopScreen,
+        BottomScreen,
     ],
     "Size": [
-        Larger = "Larger",
-        Smaller = "Smaller",
-        GrowTop = "Grow upwards",
-        GrowBottom = "Grow downwards",
-        GrowLeft = "Grow to the left",
-        GrowRight = "Grow to the right",
-        ShrinkTop = "Shrink from the top",
-        ShrinkBottom = "Shrink from the bottom",
-        ShrinkLeft = "Shrink from the left",
-        ShrinkRight = "Shrink from the right",
+        Larger,
+        Smaller,
+        GrowTop,
+        GrowBottom,
+        GrowLeft,
+        GrowRight,
+        ShrinkTop,
+        ShrinkBottom,
+        ShrinkLeft,
+        ShrinkRight,
     ],
     "Move": [
-        MoveUp = "Move up",
-        MoveDown = "Move down",
-        MoveLeft = "Move left",
-        MoveRight = "Move right",
+        MoveUp,
+        MoveDown,
+        MoveLeft,
+        MoveRight,
     ],
     "Focus": [
-        FocusUp = "Focus window above",
-        FocusDown = "Focus window below",
-        FocusLeft = "Focus window to the left",
-        FocusRight = "Focus window to the right",
+        FocusUp,
+        FocusDown,
+        FocusLeft,
+        FocusRight,
     ],
     "Stash": [
-        StashLeft = "Stash at the left edge",
-        StashRight = "Stash at the right edge",
-        StashBottom = "Stash at the bottom edge",
-        Unstash = "Bring back from the stash",
-        UnstashAll = "Bring back all stashed windows",
+        StashLeft,
+        StashRight,
+        StashBottom,
+        Unstash,
+        UnstashAll,
     ],
     "Other": [
-        Undo = "Undo",
-        InitialFrame = "Original position",
-        NoAction = "Do nothing",
+        Undo,
+        InitialFrame,
+        NoAction,
     ],
 }
 
 use Direction::*;
 
 impl Direction {
+    pub fn label(self) -> &'static str {
+        t(&format!("action.{self:?}"))
+    }
+
     pub fn all() -> impl Iterator<Item = Direction> {
         GROUPS.iter().flat_map(|(_, d)| *d).copied().chain([Custom])
     }
@@ -251,17 +246,21 @@ pub enum Anchor {
 }
 
 impl Anchor {
-    pub const ALL: [(Anchor, &str); 9] = [
-        (Anchor::TopLeft, "Top left"),
-        (Anchor::Top, "Top"),
-        (Anchor::TopRight, "Top right"),
-        (Anchor::Left, "Left"),
-        (Anchor::Center, "Center"),
-        (Anchor::Right, "Right"),
-        (Anchor::BottomLeft, "Bottom left"),
-        (Anchor::Bottom, "Bottom"),
-        (Anchor::BottomRight, "Bottom right"),
+    pub const ALL: [Anchor; 9] = [
+        Anchor::TopLeft,
+        Anchor::Top,
+        Anchor::TopRight,
+        Anchor::Left,
+        Anchor::Center,
+        Anchor::Right,
+        Anchor::BottomLeft,
+        Anchor::Bottom,
+        Anchor::BottomRight,
     ];
+
+    pub fn label(self) -> &'static str {
+        t(&format!("anchor.{self:?}"))
+    }
 }
 
 /// A size in percent of the usable screen area.
@@ -303,7 +302,7 @@ impl Action {
 
     pub fn label(&self) -> String {
         match (self.direction, self.custom) {
-            (Cycle, _) if self.steps.is_empty() => "Empty cycle".into(),
+            (Cycle, _) if self.steps.is_empty() => t("edit.no-steps").into(),
             (Cycle, _) => self.steps.iter().map(Action::label).collect::<Vec<_>>().join(", "),
             (Custom, Some(c)) => format!("{:.0} × {:.0}%", c.width, c.height),
             (d, _) => d.label().into(),

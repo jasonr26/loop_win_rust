@@ -2,6 +2,7 @@
 
 use std::sync::atomic::Ordering;
 
+use loopwin_core::text::{t, tf};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::*;
@@ -54,7 +55,7 @@ impl Tray {
                 let size = GetSystemMetrics(SM_CXSMICON);
                 LoadImageW(GetModuleHandleW(std::ptr::null()), 1 as _, IMAGE_ICON, size, size, LR_SHARED)
             },
-            szTip: copy_text(if PAUSED.load(Ordering::Relaxed) { "LoopWin (paused)" } else { "LoopWin" }),
+            szTip: copy_text(if PAUSED.load(Ordering::Relaxed) { t("tray.paused") } else { "LoopWin" }),
             ..Default::default()
         }
     }
@@ -100,17 +101,17 @@ impl Tray {
                 AppendMenuW(menu, MF_STRING | flags, id, wide(text).as_ptr());
             };
             if let Some(version) = updates::newer() {
-                add(1, 0, &format!("Update to {version}"));
+                add(1, 0, &tf("tray.update", &[("version", &version)]));
                 AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
             }
-            add(2, 0, "Settings");
+            add(2, 0, t("tray.settings"));
             if stash::count() > 0 {
-                add(6, 0, "Bring back stashed windows");
+                add(6, 0, t("tray.bring-back"));
             }
-            add(3, checked(PAUSED.load(Ordering::Relaxed)), "Pause");
-            add(4, checked(startup::is_enabled()), "Start with Windows");
+            add(3, checked(PAUSED.load(Ordering::Relaxed)), t("tray.pause"));
+            add(4, checked(startup::is_enabled()), t("general.start-with-windows"));
             AppendMenuW(menu, MF_SEPARATOR, 0, std::ptr::null());
-            add(5, 0, "Quit");
+            add(5, 0, t("tray.quit"));
             SetMenuDefaultItem(menu, 2, 0);
             // Without this the menu stays open when clicking elsewhere
             SetForegroundWindow(self.window);

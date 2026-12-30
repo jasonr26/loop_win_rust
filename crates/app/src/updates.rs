@@ -9,6 +9,7 @@ use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 use std::{fs, io};
 
+use loopwin_core::text::{t, tf};
 use loopwin_core::update::{
     Download, Form, NEWEST, NEWEST_FROM_API, Release, Version, remember_told, told_about, unpack,
 };
@@ -97,10 +98,10 @@ pub fn wait_for_old_version() {
 pub fn start() {
     let version = Version::current();
     if std::env::args().any(|a| a == UPDATED) {
-        shared::notify(format!("LoopWin is now version {version}."));
+        shared::notify(tf("update.done", &[("version", &version)]));
     }
     if std::env::args().any(|a| a == UPDATE_FAILED) {
-        shared::notify(format!("The update didn't work, so LoopWin {version} is still in place."));
+        shared::notify(tf("update.failed", &[("version", &version)]));
     }
     std::thread::Builder::new().name("updates".into()).spawn(run).expect("could not start a thread");
 }
@@ -146,8 +147,8 @@ fn look(by_hand: bool) -> Duration {
     let before = state();
     set_state(State::Looking);
     let found = ask()
-        .map_err(|e| format!("LoopWin couldn't reach GitHub: {}", describe(&e)))
-        .and_then(|answer| read(&answer).ok_or_else(|| "GitHub gave an answer that LoopWin can't read.".into()));
+        .map_err(|e| tf("update.error.reach", &[("problem", &describe(&e))]))
+        .and_then(|answer| read(&answer).ok_or_else(|| t("update.error.answer").into()));
     let (state, wait) = match found {
         Ok(release) if release.version > Version::current() => {
             if !by_hand {
@@ -183,7 +184,7 @@ fn tell_about(version: Version) {
     let path = shared::settings_path().with_file_name("told-about.txt");
     if told_about(&path) != Some(version) {
         let _ = remember_told(&path, version);
-        shared::notify_about_update(format!("LoopWin {version} is out. Click here to see what's new."));
+        shared::notify_about_update(tf("update.tell", &[("version", &version)]));
     }
 }
 
@@ -192,7 +193,7 @@ fn install_found() {
     let failed = |problem: String| set_state(State::Failed(problem, Some(release.clone())));
     let form = form();
     let Some(download) = release.download(form) else {
-        return failed("This release has no file that LoopWin can install.".into());
+        return failed(t("update.error.no-file").into());
     };
     let progress = |done: u64| {
         let share = done as f32 / download.size.max(1) as f32;
@@ -201,10 +202,10 @@ fn install_found() {
     progress(0);
     let file = match net::get(&download.url, download.size, progress) {
         Ok(file) => file,
-        Err(e) => return failed(format!("The download didn't work: {}", describe(&e))),
+        Err(e) => return failed(tf("update.error.download", &[("problem", &describe(&e))])),
     };
     if !download.matches(&file) {
-        return failed("The download isn't the same as the file on GitHub, so LoopWin didn't use it.".into());
+        return failed(t("update.error.different").into());
     }
     set_state(State::Installing(release.clone()));
     // Nothing happens to an open menu
@@ -216,7 +217,7 @@ fn install_found() {
         Form::Portable => replace_files(&file),
     };
     if let Err(e) = result {
-        failed(format!("The update couldn't be installed: {}", describe(&e)));
+        failed(tf("update.error.install", &[("problem", &describe(&e))]));
     }
 }
 
@@ -227,10 +228,10 @@ fn describe(e: &io::Error) -> String {
     let text = text.trim_end_matches('.').to_owned();
     match e.raw_os_error() {
         // Numbers from the network functions, whose words are elsewhere
-        Some(12002) => "it took too long.".into(),
-        Some(12007 | 12029 | 12030) => "there is no connection.".into(),
-        Some(12175) => "the connection isn't safe.".into(),
-        Some(n @ 12000..13000) => format!("network error {n}."),
+        Some(12002) => t("update.error.slow").into(),
+        Some(12007 | 12029 | 12030) => t("update.error.offline").into(),
+        Some(12175) => t("update.error.unsafe").into(),
+        Some(n @ 12000..13000) => tf("update.error.network", &[("n", &n)]),
         _ => text + ".",
     }
 }
@@ -264,12 +265,12 @@ fn run_setup(download: &Download, file: &[u8]) -> io::Result<()> {
     let status = Command::new(&setup).arg("/S").current_dir(&folder).status();
     let _ = fs::remove_file(&setup);
     let status = status?;
-    Err(io::Error::other(format!("the setup stopped with number {}", status.code().unwrap_or(-1))))
+    Err(io::Error::other(tf("update.error.setup", &[("n", &status.code().unwrap_or(-1))])))
 }
 
 /// Puts the new files in place of these, and starts the new version. Windows allows renaming a running program.
 fn replace_files(zip: &[u8]) -> io::Result<()> {
-    let files = unpack(zip).ok_or_else(|| io::Error::other("the download is incomplete"))?;
+    let files = unpack(zip).ok_or_else(|| io::Error::other(t("update.error.incomplete")))?;
     let (exe, folder) = program()?;
     let (new, old) = (folder.join("loopwin.new.exe"), folder.join("loopwin.old.exe"));
     let put_new = || {
@@ -278,7 +279,7 @@ fn replace_files(zip: &[u8]) -> io::Result<()> {
         if Command::new(&new).arg(CHECK).status()?.success() {
             Ok(())
         } else {
-            Err(io::Error::other("the new version doesn't start on this PC"))
+            Err(io::Error::other(t("update.error.start")))
         }
     };
     let swap = || {

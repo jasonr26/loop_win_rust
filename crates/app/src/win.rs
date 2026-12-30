@@ -13,6 +13,7 @@ use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT, DWMWCP_DONOTROUND,
     DWMWCP_ROUNDSMALL, DwmFlush, DwmGetWindowAttribute,
 };
+use windows_sys::Win32::Globalization::{GetUserPreferredUILanguages, MUI_LANGUAGE_NAME};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
@@ -509,4 +510,17 @@ pub fn open_link(url: &str) {
     let (verb, url, none) = (wide("open"), wide(url), std::ptr::null());
     // SAFETY: the strings outlive the call
     unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), url.as_ptr(), none, none, SW_SHOWNORMAL) };
+}
+
+/// The languages a person set in Windows, best first, such as `zh-CN`.
+pub fn languages() -> Vec<String> {
+    let mut names = [0u16; 512];
+    let (mut count, mut size) = (0, names.len() as u32);
+    // SAFETY: the pointers outlive the call, and `size` is the size of `names`
+    let ok = unsafe { GetUserPreferredUILanguages(MUI_LANGUAGE_NAME, &mut count, names.as_mut_ptr(), &mut size) };
+    if ok == 0 {
+        return Vec::new();
+    }
+    // They end with zeros
+    names.split(|&c| c == 0).take(count as usize).map(String::from_utf16_lossy).collect()
 }

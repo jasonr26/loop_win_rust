@@ -4,18 +4,25 @@ use std::time::Duration;
 
 use eframe::egui::{self, Align2, Color32, FontId, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 
+use loopwin_core::text;
+
 use crate::demo::{self, PAUSE};
 use crate::paint::Paint;
 use crate::shared::is_busy;
+use crate::ui::PictureKeys;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Topic {
     Open,
     Choose,
     Sizes,
-    Keys,
     Shortcuts,
     Drag,
+    /// A window goes to the edge.
+    Tuck,
+    /// It slides out, and hides again.
+    Peek,
+    /// Both of these.
     Stash,
 }
 
@@ -32,7 +39,7 @@ struct Moment {
     window: Rect,
     /// Where the window will go, and how clearly that shows.
     preview: Option<(Rect, f32)>,
-    /// The middle of the menu, the side that is lit in degrees clockwise from up, and how clearly it shows.
+    /// The middle of the ring, the side that is lit in degrees clockwise from up, and how clearly it shows.
     ring: Option<(Pos2, Option<f32>, f32)>,
     pointer: Option<Pos2>,
     /// The mouse in the corner, with what is pressed.
@@ -46,6 +53,12 @@ struct Moment {
 }
 
 const HOME: Rect = frame(0.28, 0.17, 0.48, 0.50);
+/// The window behind the left edge, and slid out from there.
+const HIDDEN: Rect = frame(-0.44, 0.17, 0.48, 0.50);
+const OUT: Rect = frame(0.0, 0.17, 0.48, 0.50);
+/// Where the pointer is before it goes to the strip, and there.
+const REST: Pos2 = pos2(0.70, 0.55);
+const EDGE: Pos2 = pos2(0.01, 0.45);
 const LEFT_HALF: Rect = frame(0.0, 0.0, 0.5, 1.0);
 
 const fn frame(x: f32, y: f32, w: f32, h: f32) -> Rect {
@@ -74,15 +87,15 @@ impl Topic {
             Topic::Open => 3.4,
             Topic::Choose => 4.4,
             Topic::Sizes => 5.0,
-            Topic::Keys => 4.6,
             Topic::Shortcuts => 4.4,
             Topic::Drag => 4.6,
+            Topic::Tuck => 3.6,
+            Topic::Peek => 4.6,
             Topic::Stash => 6.4,
         }
     }
 
-    /// `hold` is the key that opens the menu while it is held, and `stash` the one that then hides the window.
-    fn at(self, t: f32, hold: &str, stash: &str) -> Moment {
+    fn at(self, t: f32, keys: &PictureKeys) -> Moment {
         let end = self.length();
         let pressed = |start: f32, stop: f32| t >= start && t < stop;
         let click = |at: Pos2, when: f32| (t >= when && t < when + 0.6).then_some((at, t - when));
@@ -134,26 +147,12 @@ impl Topic {
                 m.preview = Some((through(t, LEFT_HALF, &[(0.85, third), (1.85, more)]), shows));
                 m.window = through(t, HOME, &[(2.95, more), (end - 0.4, HOME)]);
             }
-            Topic::Keys => {
-                let corner = frame(0.0, 0.0, 0.5, 0.5);
-                let shows = during(t, 0.4, 0.6) - during(t, 2.8, 3.0);
-                let side = if t < 0.9 { None } else { Some(270.0 + 45.0 * during(t, 1.7, 1.9)) };
-                m.pointer = Some(middle);
-                m.ring = Some((middle, side, shows));
-                m.preview = Some((through(t, LEFT_HALF, &[(1.7, corner)]), during(t, 0.9, 1.1) - during(t, 2.8, 3.0)));
-                m.keys = vec![
-                    (hold.into(), pressed(0.4, 2.8)),
-                    ("Left".into(), pressed(0.9, 2.4)),
-                    ("Up".into(), pressed(1.7, 2.4)),
-                ];
-                m.window = through(t, HOME, &[(2.8, corner), (end - 0.4, HOME)]);
-            }
             Topic::Shortcuts => {
                 let right = frame(0.5, 0.0, 0.5, 1.0);
                 let second = t >= 2.0;
                 let down = pressed(0.6, 1.0) || pressed(2.2, 2.6);
                 let arrow = if second { "Left" } else { "Right" };
-                m.keys = ["Ctrl", "Alt", arrow].map(|k| (k.into(), down)).into();
+                m.keys = ["Ctrl", "Alt", arrow].map(|k| (text::key(k).into(), down)).into();
                 m.window = through(t, HOME, &[(0.65, right), (2.25, LEFT_HALF), (end - 0.4, HOME)]);
             }
             Topic::Drag => {
@@ -169,19 +168,27 @@ impl Topic {
                 let dragged = HOME.translate(at - grip);
                 m.window = through(t, dragged, &[(2.55, LEFT_HALF), (end - 0.4, HOME)]);
             }
+            Topic::Tuck => {
+                m.ring = Some((REST, (t > 0.95).then_some(270.0), during(t, 0.4, 0.6) - during(t, 1.4, 1.6)));
+                m.pointer = Some(REST);
+                m.keys = vec![(keys.hold.clone(), pressed(0.4, 1.4)), (keys.stash.clone(), pressed(0.9, 1.3))];
+                m.window = through(t, HOME, &[(1.4, HIDDEN), (end - 0.4, HOME)]);
+            }
+            Topic::Peek => {
+                m.pointer = Some(REST.lerp(EDGE, during(t, 0.5, 1.2) - during(t, 2.8, 3.4)));
+                m.mouse = Some(vec![]);
+                m.window = through(t, HIDDEN, &[(1.3, OUT), (3.5, HIDDEN)]);
+            }
             Topic::Stash => {
-                let hidden = HOME.translate(vec2(0.04 - HOME.max.x, 0.0));
-                let out = HOME.translate(vec2(-HOME.min.x, 0.0));
-                let (rest, edge) = (pos2(0.70, 0.55), pos2(0.01, 0.45));
                 let side = (t > 0.75).then_some(270.0);
-                m.ring = Some((rest, side, during(t, 0.4, 0.6) - during(t, 1.1, 1.3)));
-                m.pointer = Some(rest.lerp(edge, during(t, 1.6, 2.3) - during(t, 3.8, 4.4)));
+                m.ring = Some((REST, side, during(t, 0.4, 0.6) - during(t, 1.1, 1.3)));
+                m.pointer = Some(REST.lerp(EDGE, during(t, 1.6, 2.3) - during(t, 3.8, 4.4)));
                 if t < 1.5 {
-                    m.keys = vec![(hold.into(), pressed(0.4, 1.1)), (stash.into(), pressed(0.7, 1.0))];
+                    m.keys = vec![(keys.hold.clone(), pressed(0.4, 1.1)), (keys.stash.clone(), pressed(0.7, 1.0))];
                 } else {
                     m.mouse = Some(vec![]);
                 }
-                m.window = through(t, HOME, &[(1.1, hidden), (2.4, out), (4.5, hidden), (end - 0.4, HOME)]);
+                m.window = through(t, HOME, &[(1.1, HIDDEN), (2.4, OUT), (4.5, HIDDEN), (end - 0.4, HOME)]);
             }
         }
         m
@@ -207,7 +214,7 @@ impl Time {
 }
 
 /// Shows the picture as it is at a time, as wide as asked for.
-pub fn picture(ui: &mut Ui, topic: Topic, time: f64, width: f32, accent: Paint, hold: &str, stash: &str) {
+pub fn picture(ui: &mut Ui, topic: Topic, time: f64, width: f32, accent: Paint, keys: &PictureKeys) {
     let (area, _) = ui.allocate_exact_size(vec2(width, (width * 0.625).round()), egui::Sense::hover());
     if !ui.is_rect_visible(area) {
         return;
@@ -215,7 +222,7 @@ pub fn picture(ui: &mut Ui, topic: Topic, time: f64, width: f32, accent: Paint, 
     let t = (time % f64::from(topic.length())) as f32;
     let dark = ui.visuals().dark_mode;
     let painter = ui.painter().with_clip_rect(area.intersect(ui.clip_rect()));
-    paint(&painter, area, &topic.at(t, hold, stash), accent, dark);
+    paint(&painter, area, &topic.at(t, keys), accent, dark);
 }
 
 fn paint(painter: &Painter, area: Rect, m: &Moment, accent: Paint, dark: bool) {

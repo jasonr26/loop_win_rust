@@ -405,7 +405,7 @@ fn run(job: &Job) -> bool {
             _ => {}
         }
         if IsHungAppWindow(window) != 0 {
-            shared::notify("That window isn't responding, so it couldn't be moved.");
+            shared::notify(loopwin_core::text::t("notice.not-responding"));
             return false;
         }
         SetLastError(0);
@@ -433,7 +433,7 @@ fn run(job: &Job) -> bool {
     };
     // SAFETY: always safe to call
     if !moved && unsafe { GetLastError() } == ERROR_ACCESS_DENIED {
-        shared::notify("That window runs as administrator, so LoopWin can only move it if it does too.");
+        shared::notify(loopwin_core::text::t("notice.administrator"));
         return false;
     }
     shared::history().add(job.window, job.before, &job.action, win::placement(window));

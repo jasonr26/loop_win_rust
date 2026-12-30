@@ -3,6 +3,8 @@
 #[cfg(windows)]
 mod accent;
 #[cfg(windows)]
+mod command;
+#[cfg(windows)]
 mod controller;
 #[cfg(windows)]
 mod cover;
@@ -53,6 +55,15 @@ fn main() {
     }
     if stash::guard() {
         return;
+    }
+    if std::env::args().any(|a| a == startup::FORGET_PATH) {
+        startup::set_on_path(false);
+        startup::announce_path();
+        return;
+    }
+    shared::use_language(&shared::settings());
+    if let Some(number) = command::from_arguments() {
+        std::process::exit(number);
     }
     controller::run();
 }

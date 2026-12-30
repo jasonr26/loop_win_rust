@@ -9,6 +9,7 @@ use loopwin_core::input::{Trigger, TriggerKind};
 use loopwin_core::keys::Chord;
 use loopwin_core::session::History;
 use loopwin_core::settings::Settings;
+use loopwin_core::text::{self, tf};
 use loopwin_core::usage::Usage;
 use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
@@ -35,7 +36,7 @@ static MAIN_WINDOW: AtomicIsize = AtomicIsize::new(0);
 static UNSAVED: AtomicBool = AtomicBool::new(false);
 pub static PAUSED: AtomicBool = AtomicBool::new(false);
 pub static MENU_OPEN: AtomicBool = AtomicBool::new(false);
-/// The menu is on the screen, or a window is being dragged.
+/// The ring is on the screen, or a window is being dragged.
 pub static BUSY: AtomicBool = AtomicBool::new(false);
 
 /// A short message from the tray icon.
@@ -79,10 +80,17 @@ pub fn settings() -> Arc<Settings> {
 
 /// Puts new settings to use at once. They reach the disk with [`save_settings`].
 pub fn apply_settings(new: Settings) {
+    use_language(&new);
     *SETTINGS.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(new);
     UNSAVED.store(true, Ordering::Release);
     crate::hooks::configure();
     share_snapping();
+}
+
+/// Shows every text in the language that a person chose, or else in the one of Windows.
+pub fn use_language(settings: &Settings) {
+    static OF_WINDOWS: LazyLock<Vec<String>> = LazyLock::new(crate::win::languages);
+    text::set_language(text::pick(&settings.language, &OF_WINDOWS));
 }
 
 /// Only one of LoopWin and Windows snaps dragged windows, unless a person wants both.
@@ -111,7 +119,7 @@ pub fn save_settings() {
     if UNSAVED.swap(false, Ordering::AcqRel)
         && let Err(e) = settings().save(&settings_path())
     {
-        notify(format!("The settings could not be saved: {e}"));
+        notify(tf("notice.not-saved", &[("problem", &e)]));
     }
 }
 

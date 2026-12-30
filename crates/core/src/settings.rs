@@ -42,7 +42,7 @@ impl Animation {
     }
 }
 
-/// Where the color of the menu and the preview comes from.
+/// Where the color of the ring and the preview comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AccentSource {
     System,
@@ -64,15 +64,15 @@ pub struct Settings {
     pub click_target: Target,
     pub hold_trigger: String,
     pub hold_target: Target,
-    /// Whether the menu opens with the second of two quick presses.
+    /// Whether the ring opens with the second of two quick presses.
     pub click_twice: bool,
     pub hold_twice: bool,
     /// Whether a mouse button still does its normal job when it is pressed quickly. Only for buttons that Windows sees.
     pub click_keeps_job: bool,
     pub hold_keeps_job: bool,
-    /// How long such a button is held before the menu opens.
+    /// How long such a button is held before the ring opens.
     pub button_hold_ms: u64,
-    /// Keeps the menu from flashing when the hold trigger is used for something else.
+    /// Keeps the ring from flashing when the hold trigger is used for something else.
     pub hold_menu_delay_ms: u64,
 
     pub move_to_pointer_screen: bool,
@@ -115,7 +115,7 @@ pub struct Settings {
     pub preview_border: f64,
     pub preview_fill: f64,
     pub animation: Animation,
-    /// Shows a blurred picture of what is behind the menu and the preview.
+    /// Shows a blurred picture of what is behind the ring and the preview.
     pub glass: bool,
     pub accent_source: AccentSource,
     pub accent: [u8; 3],
@@ -125,15 +125,17 @@ pub struct Settings {
     /// Eight directions clockwise from the top, then the middle.
     pub menu_actions: Vec<Action>,
     pub keybinds: Vec<Keybind>,
-    /// Keys that place the window in use without opening the menu.
+    /// Keys that place the window in use without opening the ring.
     pub shortcuts: Vec<Keybind>,
 
     /// Asks GitHub for a newer version now and then.
     pub check_updates: bool,
+    /// Such as `zh-Hans`. Nothing means the language of Windows.
+    pub language: String,
 }
 
-pub const SLOTS: [&str; 9] =
-    ["Up", "Up and right", "Right", "Down and right", "Down", "Down and left", "Left", "Up and left", "Middle"];
+/// The sides of the ring, as the language files call them.
+pub const SLOTS: [&str; 9] = ["up", "up-right", "right", "down-right", "down", "down-left", "left", "up-left", "middle"];
 
 pub fn default_menu_actions() -> Vec<Action> {
     vec![
@@ -176,22 +178,32 @@ fn stash_keybinds() -> [Keybind; 5] {
         .map(|(keys, direction)| Keybind { keys: keys.into(), action: direction.into() })
 }
 
-/// The settings that are on one page, so that they can go back to their defaults together.
+/// Settings that go back to their defaults together. Each page has one, and the triggers, which are on two pages, have
+/// their own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
-    Trigger,
+    Triggers,
+    Snap,
+    Stash,
+    Drag,
+    General,
+    Appearance,
     Keyboard,
-    Behavior,
-    Colors,
-    Menu,
-    Preview,
 }
 
 impl Part {
-    pub const ALL: [Part; 6] = [Part::Trigger, Part::Keyboard, Part::Behavior, Part::Colors, Part::Menu, Part::Preview];
+    pub const ALL: [Part; 7] = [
+        Part::Triggers,
+        Part::Snap,
+        Part::Stash,
+        Part::Drag,
+        Part::General,
+        Part::Appearance,
+        Part::Keyboard,
+    ];
 }
 
-/// Offered on the Keyboard page. Not there from the start, since other apps may use the same keys.
+/// Offered on the page for keyboard shortcuts. Not there from the start, since other apps may use the same keys.
 pub fn suggested_shortcuts() -> Vec<Keybind> {
     let same_with_more_keys = |k: &Keybind| Keybind { keys: format!("Ctrl + Alt + {}", k.keys), ..k.clone() };
     default_keybinds()
@@ -251,6 +263,7 @@ impl Default for Settings {
             keybinds: default_keybinds(),
             shortcuts: Vec::new(),
             check_updates: true,
+            language: String::new(),
         }
     }
 }
@@ -283,19 +296,23 @@ impl Settings {
             ($($field:ident)*) => {{ $(self.$field = from.$field.clone();)* }};
         }
         match part {
-            Part::Trigger => copy!(
+            Part::Triggers => copy!(
                 click_trigger click_target click_twice click_keeps_job
                 hold_trigger hold_target hold_twice hold_keeps_job hold_menu_delay_ms button_hold_ms
             ),
-            Part::Keyboard => copy!(shift_reverses_cycles step_size keybinds shortcuts has_stash_keys),
-            Part::Behavior => copy!(
-                move_to_pointer_screen focus_after_move restart_cycles animation glide restore_on_drag drag_to_snap
-                windows_snaps_too stash_strip stash_border stash_focus stash_outer_edge stash_returns_home window_gap screen_gap
-                ignore_fullscreen excluded_apps
+            Part::Snap => copy!(
+                menu_actions move_to_pointer_screen focus_after_move restart_cycles
+                show_menu menu_thickness menu_corner_radius
             ),
-            Part::Colors => copy!(accent_source accent use_gradient gradient glass),
-            Part::Menu => copy!(show_menu menu_thickness menu_corner_radius menu_actions),
-            Part::Preview => copy!(show_preview preview_padding preview_corner_radius preview_border preview_fill),
+            Part::Stash => copy!(stash_strip stash_border stash_focus stash_outer_edge stash_returns_home),
+            Part::Drag => copy!(drag_to_snap windows_snaps_too restore_on_drag),
+            Part::General => copy!(language ignore_fullscreen excluded_apps),
+            Part::Appearance => copy!(
+                accent_source accent use_gradient gradient glass
+                show_preview preview_padding preview_corner_radius preview_border preview_fill
+                window_gap screen_gap animation glide
+            ),
+            Part::Keyboard => copy!(shift_reverses_cycles step_size keybinds shortcuts has_stash_keys),
         }
     }
 
@@ -305,7 +322,7 @@ impl Settings {
         copy == *self
     }
 
-    /// Whether the hold trigger is a mouse button that is held back for a while, to see if it is meant for the menu.
+    /// Whether the hold trigger is a mouse button that is held back for a while, to see if it is meant for the ring.
     pub fn hold_waits(&self) -> bool {
         self.hold_keeps_job && !self.hold_twice && Chord::parse(&self.hold_trigger).has_mouse_button()
     }

@@ -10,6 +10,7 @@ fn all_changed() -> Settings {
             ("hold_target", _) => json!("UnderPointer"),
             ("animation", _) => json!("Instant"),
             ("accent_source", _) => json!("Custom"),
+            ("language", _) => json!("zh-Hant"),
             ("accent" | "gradient", _) => json!([1, 2, 3]),
             ("menu_actions", _) => json!([{ "direction": "Close" }]),
             ("keybinds" | "shortcuts", _) => json!([{ "keys": "Ctrl + B", "action": { "direction": "Close" } }]),

@@ -7,12 +7,14 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use loopwin_core::action::{Action, Direction, Direction::*};
+use loopwin_core::command::Command;
 use loopwin_core::drag::{Drag, edge_action};
 use loopwin_core::geometry::Rect;
 use loopwin_core::input::{Event, TriggerKind};
 use loopwin_core::session::{History, MIDDLE_SLOT, Session, nearest, slot_at};
 use loopwin_core::settings::{Settings, Target};
 use loopwin_core::stash::Edge;
+use loopwin_core::text::t;
 use windows_sys::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
@@ -32,11 +34,13 @@ use crate::shared::{
 use crate::stash::{self, Keeper};
 use crate::tray::{Choice, Tray};
 use crate::win::{self, wide};
-use crate::{accent, hid, hooks, startup, ui, updates};
+use crate::{accent, command, hid, hooks, startup, ui, updates};
 
-const CLASS: &str = "LoopWinMain";
+pub const CLASS: &str = "LoopWinMain";
 /// Posted to ourselves when Explorer restarted.
 const WM_ADD_TRAY: u32 = WM_APP + 20;
+/// Posted to ourselves when a command came from a terminal or another app.
+const WM_COMMANDS: u32 = WM_APP + 21;
 /// Movement that turns a click into a flick, at 100% scale.
 const CHOOSE_DISTANCE: f64 = 10.0;
 
@@ -126,6 +130,14 @@ unsafe extern "system" fn window_procedure(window: HWND, message: u32, wparam: W
         WM_INPUT_EVENTS | WM_TRAY | WM_OPEN_SETTINGS | WM_NOTICE | WM_REFRESH | WM_DRAG_START | WM_DRAG_END
         | WM_SWITCHED => put(message, lparam),
         WM_QUIT_APP | WM_CLOSE => put(WM_QUIT_APP, 0),
+        // SAFETY: `lparam` came with this message
+        WM_COPYDATA => {
+            let is_ours = unsafe { command::receive(lparam) };
+            if is_ours {
+                put(WM_COMMANDS, 0);
+            }
+            return is_ours as LRESULT;
+        }
         WM_WTSSESSION_CHANGE => put(WM_REFRESH, 0),
         WM_POWERBROADCAST if wparam as u32 == PBT_APMRESUMEAUTOMATIC => put(WM_REFRESH, 0),
         WM_ENDSESSION if wparam != 0 => {
@@ -260,6 +272,11 @@ impl App {
                     self.notice_about_update = notice.about_update;
                 }
             }
+            WM_COMMANDS => {
+                while let Some(command) = command::next() {
+                    self.on_command(command);
+                }
+            }
             WM_REFRESH => hooks::refresh(),
             WM_DRAG_START => {
                 self.is_dragging = true;
@@ -290,21 +307,34 @@ impl App {
         match choice {
             Choice::Update => ui::open_about(),
             Choice::Settings => ui::open(),
-            Choice::Pause => {
-                let paused = !PAUSED.load(Ordering::Relaxed);
-                PAUSED.store(paused, Ordering::Relaxed);
-                hooks::set_paused(paused);
-                shared::share_snapping();
-                self.tray.update();
-            }
+            Choice::Pause => self.set_paused(!PAUSED.load(Ordering::Relaxed)),
             Choice::StartWithWindows => {
                 if !startup::set_enabled(!startup::is_enabled()) {
-                    self.tray.notify("Windows didn't allow changing which apps start with it.");
+                    self.tray.notify(t("notice.start-refused"));
                 }
             }
             Choice::BringBack => self.stash.bring_all_back(true),
             Choice::Quit => self.quit(),
         }
+    }
+
+    fn on_command(&mut self, command: Command) {
+        match command {
+            Command::Run(action) => self.run_action(&action),
+            Command::Settings => ui::open(),
+            Command::Pause => self.set_paused(true),
+            Command::Resume => self.set_paused(false),
+            Command::Quit => self.quit(),
+            // Answered where they come from
+            Command::List | Command::Help => {}
+        }
+    }
+
+    fn set_paused(&mut self, paused: bool) {
+        PAUSED.store(paused, Ordering::Relaxed);
+        hooks::set_paused(paused);
+        shared::share_snapping();
+        self.tray.update();
     }
 
     fn quit(&mut self) -> ! {
@@ -480,13 +510,20 @@ impl App {
         });
     }
 
-    /// Places the window in use without the menu.
     fn run_shortcut(&mut self, index: usize, repeat: bool) {
-        self.settings = shared::settings();
-        let Some(action) = self.settings.shortcuts.get(index).map(|k| k.action.clone()) else { return };
-        if self.open.is_some() || (repeat && !action.direction.is_incremental()) {
+        let settings = shared::settings();
+        let Some(action) = settings.shortcuts.get(index).map(|k| &k.action) else { return };
+        if !repeat || action.direction.is_incremental() {
+            self.run_action(action);
+        }
+    }
+
+    /// Places the window in use without the ring.
+    fn run_action(&mut self, action: &Action) {
+        if self.open.is_some() {
             return;
         }
+        self.settings = shared::settings();
         self.drag = None;
         let window = win::focused_window();
         if window.is_some_and(|w| is_excluded(w, &self.settings)) {
@@ -500,7 +537,7 @@ impl App {
         let mut history = shared::history();
         let mut session = Session::new(window.map(win::describe), screen, win::screens(), &mut history);
         session.stash = stash::within_reach();
-        session.choose(&action, &self.settings, &history);
+        session.choose(action, &self.settings, &history);
         drop(history);
         self.place(&session);
     }

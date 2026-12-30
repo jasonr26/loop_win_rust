@@ -15,6 +15,7 @@ use loopwin_core::geometry::{Rect, Screen};
 use loopwin_core::session::{Placement, WindowId};
 use loopwin_core::settings::Settings;
 use loopwin_core::stash::{Again, Around, Drift, Edge, File, Saved, Stash, Stashed, Step, is_stranded, reachable};
+use loopwin_core::text::t;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
@@ -234,15 +235,15 @@ impl Keeper {
     pub fn add(&mut self, window: HWND, edge: Edge, before: Placement, frame: &Rect, screen: &Screen) -> bool {
         // SAFETY: safe with any value
         if unsafe { IsHungAppWindow(window) } != 0 {
-            shared::notify("That window isn't responding, so it couldn't be moved.");
+            shared::notify(t("notice.not-responding"));
             return false;
         }
         if !mover::may_move(window) {
-            shared::notify("That window runs as administrator, so LoopWin can only move it if it does too.");
+            shared::notify(t("notice.administrator"));
             return false;
         }
         let Some(program) = win::program_name(window) else {
-            shared::notify("That window can't be stashed, because Windows doesn't tell which program it belongs to.");
+            shared::notify(t("notice.no-program"));
             return false;
         };
         let settings = shared::settings();
@@ -264,7 +265,7 @@ impl Keeper {
             if was_stashed {
                 put_back(window, before, &win::screens());
             }
-            shared::notify("The window wasn't stashed, because LoopWin couldn't save where it belongs.");
+            shared::notify(t("notice.stash-not-saved"));
             return false;
         }
         self.start_guard();

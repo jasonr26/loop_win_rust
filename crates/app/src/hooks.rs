@@ -236,7 +236,7 @@ fn run() {
         let install_keyboard = || SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook), module, 0);
         let mut keyboard = install_keyboard();
         if keyboard.is_null() {
-            shared::notify("Windows didn't let LoopWin listen to the keyboard. Try starting it again.");
+            shared::notify(loopwin_core::text::t("notice.no-keyboard"));
         }
         let (first, last) = (EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND);
         SetWinEventHook(first, last, std::ptr::null_mut(), Some(window_hook), 0, 0, WINEVENT_OUTOFCONTEXT);

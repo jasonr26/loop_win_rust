@@ -17,35 +17,40 @@ pub fn page(painter: &egui::Painter, area: Rect, page: Page, ink: Color32) {
     let c = area.center();
     let block = |x: f32, y: f32, w: f32, h: f32| Rect::from_min_size(at(x, y), vec2(w, h) * s);
     match page {
-        Page::Colors => {
+        Page::Appearance => {
             for i in 0..3 {
                 let turn = TAU * (i as f32 / 3.0 - 0.25);
                 painter.circle_stroke(c + vec2(turn.cos(), turn.sin()) * 3.6 * s, 4.4 * s, pen);
             }
         }
-        Page::Menu => {
+        Page::Snap => {
             painter.circle_stroke(c, 7.6 * s, pen);
             painter.circle_stroke(c, 3.6 * s, pen);
             let arc = (0..=8).map(|i| (i as f32 / 8.0 - 0.5) * 1.25);
             let points = arc.map(|a| c + vec2(a.cos(), a.sin()) * 5.6 * s).collect();
             painter.add(egui::Shape::line(points, Stroke::new(4.0 * s, ink)));
         }
-        Page::Preview => {
-            painter.rect_stroke(block(4.5, 6.0, 15.0, 12.0), 2.5 * s, pen, StrokeKind::Middle);
-            painter.rect_filled(block(12.0, 8.2, 5.4, 7.6), 1.0 * s, ink);
+        Page::Stash => {
+            // A window that is half behind the edge of the screen
+            painter.line_segment([at(20.0, 5.0), at(20.0, 19.0)], pen);
+            painter.rect_filled(block(16.0, 7.0, 7.5, 10.0), 2.0 * s, ink.gamma_multiply(0.25));
+            painter.rect_stroke(block(4.0, 7.0, 12.0, 10.0), 2.0 * s, pen, StrokeKind::Middle);
         }
-        Page::Trigger => {
-            painter.rect_stroke(block(7.5, 4.5, 9.0, 15.0), 4.5 * s, pen, StrokeKind::Middle);
-            painter.line_segment([at(12.0, 7.8), at(12.0, 10.8)], pen);
+        Page::Drag => {
+            // A window that goes to one side
+            painter.rect_stroke(block(4.0, 5.0, 16.0, 14.0), 2.0 * s, pen, StrokeKind::Middle);
+            painter.line_segment([at(15.5, 5.0), at(15.5, 19.0)], pen);
+            painter.line_segment([at(12.0, 12.0), at(7.2, 12.0)], pen);
+            painter.add(egui::Shape::line(vec![at(9.5, 9.7), at(7.2, 12.0), at(9.5, 14.3)], pen));
         }
-        Page::Keys => {
+        Page::Keyboard => {
             painter.rect_stroke(block(3.8, 7.0, 16.4, 10.0), 2.2 * s, pen, StrokeKind::Middle);
             for x in [7.0, 10.3, 13.7, 17.0] {
                 painter.circle_filled(at(x, 10.4), 0.95 * s, ink);
             }
             painter.line_segment([at(8.5, 13.8), at(15.5, 13.8)], pen);
         }
-        Page::Behavior => {
+        Page::General => {
             for (y, x) in [(7.5, 14.5), (12.0, 8.5), (16.5, 13.0)] {
                 painter.line_segment([at(5.0, y), at(19.0, y)], pen);
                 painter.circle_filled(at(x, y), 2.1 * s, ink);
