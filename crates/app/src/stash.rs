@@ -32,6 +32,7 @@ pub const GUARD: &str = "--guard";
 /// How often to look at the pointer while something is stashed. Watching every movement would cost more.
 const LOOK_EVERY: Duration = Duration::from_millis(40);
 const LOOK_AT_SCREENS_EVERY: Duration = Duration::from_millis(500);
+const LOOK_FOR_FULLSCREEN_EVERY: Duration = Duration::from_millis(200);
 /// A program may still move a new window right after it opened.
 const NEW_WINDOW_SETTLES: Duration = Duration::from_millis(300);
 
@@ -162,6 +163,9 @@ pub struct Keeper {
     new_screens: Option<Vec<Screen>>,
     looked: Instant,
     looked_at_screens: Instant,
+    looked_for_fullscreen: Instant,
+    /// Hidden windows with a game or a video in front of them.
+    under_fullscreen: Vec<WindowId>,
     /// A window that was just switched to, and when to look where it is.
     arrived: Option<(HWND, Instant)>,
 }
@@ -186,6 +190,8 @@ impl Keeper {
             new_screens: None,
             looked: Instant::now(),
             looked_at_screens: Instant::now(),
+            looked_for_fullscreen: Instant::now(),
+            under_fullscreen: Vec::new(),
             arrived: None,
         };
         if !keeper.file.closed.is_empty() {
@@ -379,14 +385,33 @@ impl Keeper {
             return;
         }
         let away = self.check_places(&settings);
-        cover::hide_only(&away);
-        mark::hide_only(&away);
+        let unseen = [&away[..], &self.under_fullscreen()].concat();
+        cover::hide_only(&unseen);
+        mark::hide_only(&unseen);
         if mover::is_idle() {
-            with_stash(|s| s.windows.clone()).iter().filter(|w| !away.contains(&w.id)).for_each(mark::follow);
+            with_stash(|s| s.windows.clone()).iter().filter(|w| !unseen.contains(&w.id)).for_each(mark::follow);
         }
         let around = self.around(away);
         let steps = with_stash(|s| s.decide(&around));
         self.carry_out(&steps, settings.stash_focus);
+    }
+
+    /// Those whose strips would show in front of a game or a video.
+    fn under_fullscreen(&mut self) -> Vec<WindowId> {
+        if self.looked_for_fullscreen.elapsed() >= LOOK_FOR_FULLSCREEN_EVERY {
+            self.looked_for_fullscreen = Instant::now();
+            let windows = win::ordinary_windows();
+            let is_under = |w: &Stashed| {
+                let strip = w.hidden.intersection(&w.screen.work_area);
+                let is_there = |o: &&HWND| !contains(**o) && win::placement(**o).frame.intersects(&strip);
+                windows.iter().find(is_there).is_some_and(|&o| win::covers(o, &w.screen))
+            };
+            let hidden = with_stash(|s| s.windows.clone()).into_iter().filter(|w| !w.is_out);
+            self.under_fullscreen = hidden.filter(is_under).map(|w| w.id).collect();
+        }
+        // Some may have come out since then
+        self.under_fullscreen.retain(|&id| with_stash(|s| s.get(id).is_some_and(|w| !w.is_out)));
+        self.under_fullscreen.clone()
     }
 
     /// Returns whether the screens are changing.

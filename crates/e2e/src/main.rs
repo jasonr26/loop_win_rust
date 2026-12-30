@@ -300,6 +300,58 @@ mod windows {
         }
     }
 
+    /// Whether the strip of a hidden window is what can be seen at a point, with its border beside it.
+    fn strip_shows(x: i32, y: i32) -> bool {
+        let mut name = [0u16; 32];
+        // SAFETY: the pointer and size describe `name`
+        let n = unsafe { GetClassNameW(WindowFromPoint(POINT { x, y }), name.as_mut_ptr(), 32) };
+        let class = wide("LoopWinMark");
+        // SAFETY: the string outlives the calls
+        let has_mark = unsafe {
+            let mut mark = FindWindowExW(std::ptr::null_mut(), std::ptr::null_mut(), class.as_ptr(), std::ptr::null());
+            while !mark.is_null() {
+                let e = edges(mark);
+                let on_top = GetWindowLongW(mark, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
+                if IsWindowVisible(mark) != 0 && on_top && e[0] <= x && x < e[2] && e[1] <= y && y < e[3] {
+                    break;
+                }
+                mark = FindWindowExW(std::ptr::null_mut(), mark, class.as_ptr(), std::ptr::null());
+            }
+            !mark.is_null()
+        };
+        has_mark && String::from_utf16_lossy(&name[..n as usize]) == "LoopWinCover"
+    }
+
+    /// A strip has to show in front of a maximized window, but not in front of a video. `point` is on the strip.
+    fn check_in_front(c: &mut Checks, hidden: HWND, other: HWND, (x, y): (i32, i32)) {
+        let before = edges(hidden);
+        // SAFETY: the windows exist
+        unsafe {
+            ShowWindow(other, SW_MAXIMIZE);
+            SetForegroundWindow(other);
+        }
+        wait(700);
+        c.check("the strip shows in front of a maximized window", strip_shows(x, y), String::new());
+        c.check("which stays in use", front() == other && edges(hidden) == before, String::new());
+        // SAFETY: the windows exist, and `info` outlives the call
+        let style = unsafe {
+            ShowWindow(other, SW_RESTORE);
+            let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            GetMonitorInfoW(MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST), &mut info);
+            let (s, style) = (info.rcMonitor, GetWindowLongW(other, GWL_STYLE));
+            SetWindowLongW(other, GWL_STYLE, (WS_POPUP | WS_VISIBLE) as i32);
+            SetWindowPos(other, HWND_TOP, s.left, s.top, s.right - s.left, s.bottom - s.top, SWP_FRAMECHANGED);
+            style
+        };
+        wait(700);
+        c.check("but not in front of a full-screen one", !strip_shows(x, y), String::new());
+        // SAFETY: the window exists
+        unsafe { SetWindowLongW(other, GWL_STYLE, style) };
+        put_home(other);
+        wait(700);
+        c.check("and it is back afterwards", strip_shows(x, y), String::new());
+    }
+
     /// Every place a window is at while something happens.
     fn watch(window: HWND, during: impl FnOnce()) -> Vec<Edges> {
         let stop = std::sync::atomic::AtomicBool::new(false);
@@ -581,11 +633,12 @@ mod windows {
             wait(700);
         });
         c.is_at("a key hides the window behind the left edge", window, hidden_left);
-        c.check("with a border", has_border(window) == Some(true), format!(": {:?}", has_border(window)));
+        c.check("with a border", strip_shows(l + 5, middle), String::new());
         c.check("it glides there", seen.len() > 5, format!(": {seen:?}"));
         c.check("the window used before gets the keyboard", front() == other, String::new());
         let saved = std::fs::read_to_string(&file).unwrap_or_default();
         c.check("a file knows where it belongs", saved.contains(&home[0].to_string()), format!(": {saved}"));
+        check_in_front(&mut c, window, other, (l + 5, middle));
 
         move_to(l, middle);
         wait(100);
@@ -878,6 +931,7 @@ mod windows {
         hold_and_press(d);
         check_hidden(&mut c, "a window hides at the edge between two screens", window, &[at_edge], own_screen);
         c.check("the window used before gets the keyboard", front() == other, String::new());
+        check_in_front(&mut c, window, other, (width - 5, middle));
         move_to(width + 5, middle);
         check_hidden(&mut c, "the other side of the edge does nothing", window, &[at_edge], own_screen);
         move_to(width - 5, middle);
@@ -966,7 +1020,8 @@ mod windows {
         let height = there[3] - there[1];
         let outer = [STRIP - (there[2] - there[0]), there[1], STRIP, there[1] + height];
         c.is_at("with the switch on, it goes to the outer edge of all screens", other, outer);
-        c.check("where it needs no other strip", strips().is_empty(), format!(": {:?}", strips()));
+        let strip = [0, outer[1], STRIP, outer[3]];
+        c.check("with its strip there", strips() == [strip], format!(": {:?}", strips()));
         focus(window);
         hold_and_press(d);
         c.is_at("on both sides", window, [all - STRIP, home[1], all - STRIP + own_width, home[3]]);

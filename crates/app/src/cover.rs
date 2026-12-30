@@ -217,16 +217,9 @@ pub fn show(real: WindowId, frame: Rect, within: Rect) {
     place(real, frame, within, real as HWND);
 }
 
-/// The same, but it stays there and leaves the way for other windows.
+/// The same, but it stays there, in front of all windows. Otherwise a maximized one would hide it.
 pub fn rest(real: WindowId, frame: Rect, within: Rect) {
-    place(real, frame, within, out_of_the_way(real));
-}
-
-/// At the back, unless the window is always on top.
-fn out_of_the_way(real: WindowId) -> HWND {
-    // SAFETY: a stale handle gives zero
-    let on_top = unsafe { GetWindowLongW(real as HWND, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST != 0;
-    if on_top { real as HWND } else { HWND_BOTTOM }
+    place(real, frame, within, HWND_TOPMOST);
 }
 
 fn place(real: WindowId, frame: Rect, within: Rect, behind: HWND) {
@@ -251,7 +244,7 @@ pub fn hide_only(away: &[WindowId]) {
         let visible = unsafe { IsWindowVisible(cover.window as HWND) } != 0;
         match away.contains(&id) {
             true if visible => cover.hide(),
-            false if !visible => cover.show(out_of_the_way(id)),
+            false if !visible => cover.show(HWND_TOPMOST),
             _ => {}
         }
     }

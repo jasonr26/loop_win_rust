@@ -351,6 +351,14 @@ pub fn is_fullscreen(window: HWND) -> bool {
         })
 }
 
+/// Whether a window covers a whole screen like a game or a video, also on a screen without a taskbar.
+pub fn covers(window: HWND, screen: &Screen) -> bool {
+    // SAFETY: a stale handle gives zero
+    let has_title = unsafe { GetWindowLongW(window, GWL_STYLE) } as u32 & WS_CAPTION == WS_CAPTION;
+    let is_whole = from_rect(visible_rect(window)).intersection(&screen.bounds) == screen.bounds;
+    !is_maximized(window) && is_whole && (!has_title || screen.bounds != screen.work_area)
+}
+
 /// The file name of the program a window belongs to, such as `notepad.exe`.
 pub fn program_name(window: HWND) -> Option<String> {
     let mut buffer = [0u16; 1024];

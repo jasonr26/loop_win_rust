@@ -161,7 +161,8 @@ at first, because other apps may use the same keys. Each needs Ctrl, Alt or Win,
 
 ## Limits
 
-- While something is stashed, a window in front can cover the strip. Pointing at the edge still works.
+- The strip of a stashed window lies in front of other windows, also of a maximized one, so it can cover a scroll bar
+  there. It hides while a game or a video fills the screen.
 - To move an app that runs as administrator, LoopWin has to run as administrator too.
 - Some apps can't get as small as the preview shows.
 - Full-screen apps, such as games, are left alone unless you change that under **Behavior**.

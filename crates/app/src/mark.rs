@@ -118,12 +118,12 @@ pub fn attach(id: WindowId) {
     let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
     // SAFETY: a stale handle only makes these calls fail
     unsafe {
-        if GetWindow(mark, GW_HWNDNEXT) == window || IsWindow(window) == 0 {
+        let on_top = is_on_top(window);
+        let is_there = GetWindow(mark, GW_HWNDNEXT) == window && is_on_top(mark) == on_top;
+        if is_there || IsWindow(window) == 0 {
             return;
         }
-        let is_on_top = |w: HWND| GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
         let put = |after: HWND| SetWindowPos(mark, after, 0, 0, 0, 0, flags);
-        let on_top = is_on_top(window);
         let before = GetWindow(window, GW_HWNDPREV);
         put(HWND_TOPMOST);
         if !on_top {
@@ -136,15 +136,24 @@ pub fn attach(id: WindowId) {
     }
 }
 
-/// Puts the mark behind all other windows. Its own window has to go there right afterwards.
-pub fn send_back(id: WindowId, on_top: bool) {
+/// Shows the strip of a hidden window with its mark, in front of all windows.
+pub fn rest(id: WindowId, hidden: Rect, area: Rect, style: Style) {
+    if cover::frame(id) != Some(hidden) {
+        cover::rest(id, hidden, area);
+    }
+    // Not past the area, or it would be in front of the taskbar
+    show(id, &hidden, Some(&area), style);
     let Some(mark) = lock(&MARKS).get(&id).map(|m| m.window as HWND) else { return };
     let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
-    match on_top {
-        true => attach(id),
+    if !is_on_top(mark) {
         // SAFETY: a stale handle only makes this fail
-        false => _ = unsafe { SetWindowPos(mark, HWND_BOTTOM, 0, 0, 0, 0, flags) },
+        unsafe { SetWindowPos(mark, HWND_TOPMOST, 0, 0, 0, 0, flags) };
     }
+}
+
+fn is_on_top(window: HWND) -> bool {
+    // SAFETY: a stale handle gives zero
+    unsafe { GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0 }
 }
 
 /// Where the mark of a window may show, if it would reach another screen otherwise.
@@ -157,11 +166,12 @@ pub fn limit(w: &Stashed) -> Option<Rect> {
 
 /// Brings the mark of a window that rests up to date with the settings and with its place.
 pub fn follow(w: &Stashed) {
-    let frame = if w.is_out { win::placement(w.id as HWND).frame } else { w.hidden };
-    show(w.id, &frame, limit(w).as_ref(), Style::of(w.id as HWND, w.screen.scale));
-    if w.is_out {
-        attach(w.id);
+    let style = Style::of(w.id as HWND, w.screen.scale);
+    if !w.is_out {
+        return rest(w.id, w.hidden, w.screen.work_area, style);
     }
+    show(w.id, &win::placement(w.id as HWND).frame, limit(w).as_ref(), style);
+    attach(w.id);
 }
 
 /// Hides those of windows that can't be seen themselves now, such as the ones on another virtual desktop.
