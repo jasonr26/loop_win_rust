@@ -189,7 +189,7 @@ fn take_backdrop(scale: f64) -> Option<Backdrop> {
 }
 
 /// A bitmap whose pixels can be reached directly, top row first.
-fn create_bitmap(dc: HDC, w: i32, h: i32) -> Option<(HBITMAP, *mut u32)> {
+pub fn create_bitmap(dc: HDC, w: i32, h: i32) -> Option<(HBITMAP, *mut u32)> {
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
@@ -224,7 +224,7 @@ fn register_class() {
     }
 }
 
-fn blend(alpha: f64) -> BLENDFUNCTION {
+pub fn blend(alpha: f64) -> BLENDFUNCTION {
     BLENDFUNCTION {
         BlendOp: AC_SRC_OVER as u8,
         BlendFlags: 0,

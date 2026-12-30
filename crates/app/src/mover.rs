@@ -16,7 +16,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::motion::{between, ease};
 use crate::shared::{self, lock};
-use crate::{cover, stash, win};
+use crate::{cover, mark, stash, win};
 
 pub struct Job {
     pub window: WindowId,
@@ -39,6 +39,7 @@ pub struct Slide {
     pub hides: bool,
     /// Set if another screen is behind that edge.
     pub shared_edge: Option<SharedEdge>,
+    pub strip: mark::Strip,
 }
 
 /// Where the picture goes that stands in for a window.
@@ -52,7 +53,7 @@ impl Slide {
     /// Takes a stashed window to where it should be now.
     pub fn to_place(w: &Stashed) -> Self {
         let shared_edge = w.waits_at.map(|_| SharedEdge { hidden: w.hidden, area: w.screen.work_area });
-        Self { window: w.id, to: w.place(), hides: !w.is_out, shared_edge }
+        Self { window: w.id, to: w.place(), hides: !w.is_out, shared_edge, strip: mark::Strip::of(w) }
     }
 }
 
@@ -167,9 +168,13 @@ pub fn focus(window: HWND) {
 
 /// Brings a window in front of the others, without the keyboard.
 pub fn raise(window: HWND) {
+    raise_with(window, SWP_ASYNCWINDOWPOS);
+}
+
+fn raise_with(window: HWND, more: SET_WINDOW_POS_FLAGS) {
     // SAFETY: a stale window handle only makes these calls fail
     unsafe {
-        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | more;
         let on_top = GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
         // Windows ignores a plain request to go to the front from a program that isn't in use
         for place in if on_top { &[HWND_TOPMOST][..] } else { &[HWND_TOPMOST, HWND_NOTOPMOST] } {
@@ -196,6 +201,7 @@ fn slide_all(slides: &[Slide]) {
         border: [i32; 4],
     }
     let settings = shared::settings();
+    slides.iter().filter(|s| !s.hides).for_each(|s| mark::remove(s.window));
     let mut moving = Vec::new();
     for s in slides {
         let window = s.window as HWND;
@@ -262,6 +268,7 @@ fn slide_all(slides: &[Slide]) {
         }
     }
     let mut arrived = Vec::new();
+    let mut marked = Vec::new();
     for s in slides {
         let window = s.window as HWND;
         // SAFETY: safe with any value
@@ -272,12 +279,19 @@ fn slide_all(slides: &[Slide]) {
             continue;
         }
         place(window, s.to, &s.to);
-        // SAFETY: a stale window handle only makes these calls fail
-        unsafe {
-            // Going to the back would end that it is always on top
-            if s.hides && GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST == 0 {
-                let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
-                SetWindowPos(window, HWND_BOTTOM, 0, 0, 0, 0, flags);
+        if s.hides {
+            // SAFETY: a stale window handle only makes these calls fail
+            unsafe {
+                // Going to the back would end that it is always on top
+                let on_top = GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
+                // Before the window, which then goes behind it. It may have been closed or brought back meanwhile.
+                if stash::contains(window) && mark::prepare(s.window, s.strip, on_top) {
+                    marked.push(s.window);
+                }
+                if !on_top {
+                    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+                    SetWindowPos(window, HWND_BOTTOM, 0, 0, 0, 0, flags);
+                }
             }
         }
         match &s.shared_edge {
@@ -290,6 +304,32 @@ fn slide_all(slides: &[Slide]) {
         // The window itself is there now
         win::wait_for_next_frame();
         arrived.into_iter().for_each(cover::remove);
+    }
+    let mut clock = Clock::new(if settings.glide { settings.animation.glide() / 2.0 } else { 0.0 });
+    while !marked.is_empty()
+        && let Some(t) = clock.next_frame()
+    {
+        marked.iter().for_each(|&id| mark::fade(id, t));
+    }
+    marked.iter().for_each(|&id| mark::fade(id, 1.0));
+}
+
+/// Puts windows in front of all others, the last one first, and switches to that one.
+pub fn to_front(windows: &[HWND]) {
+    // SAFETY: safe with any value
+    let can_come = |&&w: &&HWND| unsafe { IsHungAppWindow(w) == 0 && IsIconic(w) == 0 };
+    let windows: Vec<HWND> = windows.iter().filter(can_come).copied().collect();
+    // One after the other, so that they end up in this order
+    windows.iter().for_each(|&w| raise_with(w, 0));
+    if let Some(&last) = windows.last() {
+        focus(last);
+    }
+}
+
+/// Switches back to the window that was in use, in case another came in front of it.
+pub fn keep_in_front(window: HWND) {
+    if !window.is_null() && win::front_window() != window && win::is_ordinary(window) {
+        focus(window);
     }
 }
 

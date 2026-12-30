@@ -19,6 +19,8 @@ mod hooks;
 #[cfg(windows)]
 mod icons;
 #[cfg(windows)]
+mod mark;
+#[cfg(windows)]
 mod motion;
 #[cfg(windows)]
 mod mover;

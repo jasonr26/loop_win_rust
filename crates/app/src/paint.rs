@@ -5,6 +5,7 @@
 use std::f64::consts::PI;
 
 use loopwin_core::geometry::Rect;
+use loopwin_core::stash::Edge;
 
 /// Pixels as Windows wants them for transparent windows: BGRA with colors already multiplied by alpha.
 pub struct Canvas<'a> {
@@ -473,6 +474,47 @@ pub fn panel(canvas: &mut Canvas, panel: &Panel) {
             let end = next.saturating_sub(edge_x).clamp(at + 1, middle.len());
             middle[at..end].fill(plain[shade.min(256)]);
             at = end;
+        }
+    }
+}
+
+/// Marks the strip of a stashed window.
+pub struct Strip {
+    /// Where it is on the canvas.
+    pub rect: Rect,
+    pub edge: Edge,
+    /// Of the corners of the window.
+    pub radius: f64,
+    pub border: f64,
+    /// How far the shadow reaches.
+    pub margin: f64,
+    pub color: [u8; 3],
+}
+
+/// A border along the sides of the strip that are not at the edge of the screen, and a soft shadow around it.
+pub fn strip(canvas: &mut Canvas, strip: &Strip) {
+    let r = strip.rect;
+    // Seen from the free side: how far into the strip, and how far along it from its middle
+    let (length, depth) = if strip.edge == Edge::Bottom { (r.w, r.h) } else { (r.h, r.w) };
+    let radius = strip.radius.min(length / 2.0);
+    // Goes on behind the edge of the screen, so there is no border there
+    let deep = depth + strip.margin * 2.0 + radius;
+    let color = strip.color.map(f64::from);
+    for (row, pixels) in canvas.pixels.chunks_exact_mut(canvas.width).enumerate() {
+        let y = row as f64 + 0.5;
+        for (column, out) in pixels.iter_mut().enumerate() {
+            let x = column as f64 + 0.5;
+            let (into, along) = match strip.edge {
+                Edge::Left => (r.right() - x, y - r.center().1),
+                Edge::Right => (x - r.x, y - r.center().1),
+                Edge::Bottom => (y - r.y, x - r.center().0),
+            };
+            let distance = rounded_rect(along, into - deep / 2.0, length / 2.0, deep / 2.0, radius);
+            let far = (distance.max(0.0) / strip.margin).min(1.0);
+            let mut p = Pixel::default();
+            p.over([0.0; 3], 0.38 * (1.0 - far).powi(2) * (1.0 - coverage(distance)));
+            p.over(color, coverage((distance + strip.border / 2.0).abs() - strip.border / 2.0));
+            *out = p.pack();
         }
     }
 }

@@ -22,10 +22,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GW_OWNER, GetAncestor, GetWindow, IsHungAppWindow, IsWindow,
 };
 
-use crate::cover;
 use crate::mover::{self, Slide};
 use crate::shared::{self, lock};
 use crate::win;
+use crate::{cover, mark};
 
 /// Starts the program that waits for a crash. The number of this process comes after it.
 pub const GUARD: &str = "--guard";
@@ -107,12 +107,14 @@ fn exists(w: &Saved) -> bool {
 /// can reach, unless `all` is set.
 fn rescue(all: bool) {
     let screens = win::screens();
+    let in_use = win::front_window();
     for w in File::load(&path()).windows.iter().filter(|w| exists(w)) {
         let window = w.id as HWND;
         if all || is_stranded(&win::usual_frame(window), &screens) {
             put_back(window, w.returns_to(), &screens);
         }
     }
+    mover::keep_in_front(in_use);
 }
 
 /// Where a window goes when it is brought back.
@@ -200,7 +202,9 @@ impl Keeper {
         let screens = if self.screens.is_empty() { win::screens() } else { self.screens.clone() };
         self.file.windows = windows.iter().map(|w| Saved::new(w, way_back(w, &settings, &screens))).collect();
         let saved = self.file.save(&path());
-        cover::keep_only(&self.file.windows.iter().map(|w| w.id).collect::<Vec<_>>());
+        let stashed: Vec<WindowId> = self.file.windows.iter().map(|w| w.id).collect();
+        cover::keep_only(&stashed);
+        mark::keep_only(&stashed);
         crate::ui::refresh();
         saved.is_ok()
     }
@@ -279,22 +283,31 @@ impl Keeper {
         }
     }
 
-    pub fn bring_all_back(&mut self) {
-        let windows = with_stash(|s| std::mem::take(&mut s.windows));
+    /// Windows that are wanted come to the front. The others stay behind the one in use.
+    pub fn bring_all_back(&mut self, wanted: bool) {
+        let mut windows = with_stash(|s| std::mem::take(&mut s.windows));
         if windows.is_empty() {
             return;
         }
         mover::settle();
         let screens = win::screens();
+        let in_use = win::front_window();
         for w in &windows {
             bring_back(w, &shared::settings(), &screens);
         }
         self.save();
+        if wanted {
+            // The newest in front, unless one is in use already
+            windows.sort_by_key(|w| w.id as HWND == in_use);
+            mover::to_front(&windows.iter().map(|w| w.id as HWND).collect::<Vec<_>>());
+        } else {
+            mover::keep_in_front(in_use);
+        }
     }
 
     /// Before LoopWin quits.
     pub fn stop(&mut self) {
-        self.bring_all_back();
+        self.bring_all_back(false);
         self.stop_guard();
     }
 
@@ -351,7 +364,7 @@ impl Keeper {
             self.fetch_if_stranded(window);
         }
         if BRING_BACK.swap(false, Ordering::AcqRel) {
-            self.bring_all_back();
+            self.bring_all_back(true);
         }
         if self.looked.elapsed() < LOOK_EVERY || count() == 0 {
             return;
@@ -367,6 +380,8 @@ impl Keeper {
         }
         let away = self.check_places(&settings);
         cover::hide_only(&away);
+        mark::hide_only(&away);
+        mark::follow_accent(&settings);
         let around = self.around(away);
         let steps = with_stash(|s| s.decide(&around));
         self.carry_out(&steps, settings.stash_focus);
@@ -398,8 +413,12 @@ impl Keeper {
     fn rearrange(&mut self, settings: &Settings) {
         self.layout = layout(settings);
         let (moved, gone) = with_stash(|s| s.rearrange(&self.screens, settings.stash_strip));
+        let in_use = win::front_window();
         for w in &gone {
             bring_back(w, settings, &self.screens);
+        }
+        if !gone.is_empty() {
+            mover::keep_in_front(in_use);
         }
         self.save();
         slide_to_places(&moved);

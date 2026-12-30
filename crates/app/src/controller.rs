@@ -301,7 +301,7 @@ impl App {
                     self.tray.notify("Windows didn't allow changing which apps start with it.");
                 }
             }
-            Choice::BringBack => self.stash.bring_all_back(),
+            Choice::BringBack => self.stash.bring_all_back(true),
             Choice::Quit => self.quit(),
         }
     }
@@ -436,11 +436,7 @@ impl App {
             return;
         }
         if s.action.as_ref().is_some_and(|a| a.direction == UnstashAll) {
-            let newest = s.stash.windows.last().map(|w| w.id as HWND);
-            self.stash.bring_all_back();
-            if let (None, Some(newest)) = (win::focused_window(), newest) {
-                mover::focus(newest);
-            }
+            self.stash.bring_all_back(true);
             shared::count(UnstashAll);
             return;
         }

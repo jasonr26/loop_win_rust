@@ -9,7 +9,10 @@ use loopwin_core::geometry::{Rect, Screen};
 use loopwin_core::report::{Pointer, Windows, device_ids};
 use loopwin_core::session::{Placement, Window};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, POINT, RECT};
-use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmFlush, DwmGetWindowAttribute};
+use windows_sys::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DEFAULT, DWMWCP_DONOTROUND,
+    DWMWCP_ROUNDSMALL, DwmFlush, DwmGetWindowAttribute,
+};
 use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
@@ -403,6 +406,22 @@ fn read_text(root: HKEY, key: &str, name: &str) -> Option<String> {
     };
     let length = buffer.iter().position(|&c| c == 0)?;
     (status == 0).then(|| String::from_utf16_lossy(&buffer[..length]))
+}
+
+/// How round Windows makes the corners of a window, at 100% scale. Before Windows 11 they are square.
+pub fn corner_radius(window: HWND) -> f64 {
+    let mut look = DWMWCP_DEFAULT;
+    let size = size_of_val(&look) as u32;
+    // SAFETY: `look` is as large as `size` says and outlives the call
+    let known = unsafe {
+        DwmGetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE as u32, (&raw mut look).cast(), size) >= 0
+    };
+    match look {
+        DWMWCP_DONOTROUND => 0.0,
+        DWMWCP_ROUNDSMALL => 4.0,
+        _ if known || version().build >= 22000 => 8.0,
+        _ => 0.0,
+    }
 }
 
 pub fn system_accent() -> Option<[u8; 3]> {

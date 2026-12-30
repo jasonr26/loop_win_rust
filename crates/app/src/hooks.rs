@@ -127,7 +127,7 @@ pub fn configure() {
     with_machine(|m| {
         let chords = |list: &[Keybind]| -> Vec<Chord> { list.iter().map(|k| Chord::parse(&k.keys)).collect() };
         m.configure(triggers, chords(&settings.keybinds), chords(&settings.shortcuts), settings.shift_reverses_cycles);
-        m.wait_ms = settings.button_wait_ms;
+        m.wait_ms = settings.button_hold_ms;
         // SAFETY: always safe to call
         m.twice_ms = unsafe { GetDoubleClickTime() } as u64;
     });

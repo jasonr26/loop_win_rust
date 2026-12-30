@@ -482,6 +482,19 @@ mod windows {
         unsafe { GetForegroundWindow() }
     }
 
+    /// Whether one window is in front of another.
+    fn is_above(window: HWND, other: HWND) -> bool {
+        let mut below = window;
+        while !below.is_null() {
+            // SAFETY: a stale handle gives null
+            below = unsafe { GetWindow(below, GW_HWNDNEXT) };
+            if below == other {
+                return true;
+            }
+        }
+        false
+    }
+
     /// Every LoopWin that runs: the real one, and the one that waits for a crash.
     fn quit(program: &mut Child) -> bool {
         // SAFETY: the string outlives the calls
@@ -736,15 +749,21 @@ mod windows {
         c.is_at("and stays there", next, shown_left);
         hold_and_press(b'Z' as u16);
         c.is_at("undo gives it its original place", next, home);
+        let third = open_window("Third window");
         use_window(other);
         hold_and_press(d);
         wait(500);
         use_window(next);
         hold_and_press(s);
         wait(500);
+        use_window(third);
         hold_shift_and_press(w);
         c.is_at("all at once do the same", next, shown_bottom);
         c.is_at("each at its edge", other, shown_right);
+        wait(300);
+        c.check("the newest one is ready to use", front() == next, String::new());
+        let order = (is_above(next, other), is_above(other, third));
+        c.check("and all are in front", order == (true, true), format!(": {order:?}"));
         put_home(next);
         put_home(other);
         let stash_both = || {
@@ -754,11 +773,14 @@ mod windows {
             use_window(next);
             hold_and_press(s);
             wait(600);
+            use_window(third);
         };
+        let is_behind = || front() == third && is_above(third, other) && is_above(third, next);
         stash_both();
         c.check("LoopWin quits once more", quit(&mut child), String::new());
         c.is_at("which brings them back in the same way", other, shown_right);
         c.is_at("from each edge", next, shown_bottom);
+        c.check("behind the window in use", is_behind(), String::new());
         put_home(next);
         put_home(other);
         child = start_with(program, DEFAULTS);
@@ -767,6 +789,7 @@ mod windows {
         let _ = child.wait();
         c.is_at("and so does a crash", other, shown_right);
         c.is_at("for both", next, shown_bottom);
+        c.check("behind the window in use as well", is_behind(), String::new());
         c.finish()
     }
 

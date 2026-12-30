@@ -431,7 +431,7 @@ impl App {
             }
             let s = &mut self.settings;
             trigger_notes(ui, &keys, self.recording == Some(Slot::Click));
-            press_options(ui, &keys, &mut s.click_twice, &mut s.click_keeps_job, &mut s.button_wait_ms);
+            press_options(ui, &keys, &mut s.click_twice, &mut s.click_keeps_job, &mut s.button_hold_ms);
             line(ui);
             target_picker(ui, "click target", &mut s.click_target);
         });
@@ -448,7 +448,7 @@ impl App {
             }
             let s = &mut self.settings;
             trigger_notes(ui, &keys, self.recording == Some(Slot::Hold));
-            press_options(ui, &keys, &mut s.hold_twice, &mut s.hold_keeps_job, &mut s.button_wait_ms);
+            press_options(ui, &keys, &mut s.hold_twice, &mut s.hold_keeps_job, &mut s.button_hold_ms);
             line(ui);
             target_picker(ui, "hold target", &mut s.hold_target);
             if !s.hold_waits() {
@@ -1055,7 +1055,7 @@ impl App {
                     }
                 }
                 ui.label("Point at the strip that is left, and the window slides out. Move away, and it hides again.");
-                ui.label("When you bring it back, it stays where it slides out.");
+                ui.label("When you bring it back, it stays where it slides out, in front of the others.");
                 ui.label(
                     "The same key again shows or hides it too. Hold Shift with the key to stash one more window there.",
                 );
@@ -1772,7 +1772,7 @@ fn press_options(ui: &mut Ui, keys: &str, twice: &mut bool, keeps_job: &mut bool
     ui.label(RichText::new(text).weak());
     if *keeps_job && !*twice {
         line(ui);
-        slider(ui, "Hold this long to open the menu", wait_ms, DEFAULTS.button_wait_ms, 50..=600, " ms");
+        slider(ui, "Hold this long to open the menu", wait_ms, DEFAULTS.button_hold_ms, 50..=600, " ms");
         ui.label(RichText::new("Moving toward a side opens it right away.").weak());
     }
 }

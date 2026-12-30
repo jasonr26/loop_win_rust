@@ -71,7 +71,7 @@ pub struct Settings {
     pub click_keeps_job: bool,
     pub hold_keeps_job: bool,
     /// How long such a button is held before the menu opens.
-    pub button_wait_ms: u64,
+    pub button_hold_ms: u64,
     /// Keeps the menu from flashing when the hold trigger is used for something else.
     pub hold_menu_delay_ms: u64,
 
@@ -210,7 +210,7 @@ impl Default for Settings {
             hold_twice: false,
             click_keeps_job: true,
             hold_keeps_job: true,
-            button_wait_ms: 150,
+            button_hold_ms: 250,
             hold_menu_delay_ms: 150,
             move_to_pointer_screen: true,
             focus_after_move: true,
@@ -260,7 +260,7 @@ impl Settings {
         self.menu_actions.extend_from_slice(&defaults[self.menu_actions.len()..]);
         self.excluded_apps.retain(|a| !a.trim().is_empty());
         self.hold_menu_delay_ms = self.hold_menu_delay_ms.min(2000);
-        self.button_wait_ms = self.button_wait_ms.clamp(50, 1000);
+        self.button_hold_ms = self.button_hold_ms.clamp(50, 1000);
         self.step_size = self.step_size.clamp(1.0, 500.0);
         self.stash_strip = self.stash_strip.clamp(1.0, 60.0);
         self.window_gap = self.window_gap.clamp(0.0, 200.0);
@@ -281,7 +281,7 @@ impl Settings {
         match part {
             Part::Trigger => copy!(
                 click_trigger click_target click_twice click_keeps_job
-                hold_trigger hold_target hold_twice hold_keeps_job hold_menu_delay_ms button_wait_ms
+                hold_trigger hold_target hold_twice hold_keeps_job hold_menu_delay_ms button_hold_ms
             ),
             Part::Keyboard => copy!(shift_reverses_cycles step_size keybinds shortcuts has_stash_keys),
             Part::Behavior => copy!(
@@ -316,6 +316,13 @@ impl Settings {
             if uses_system {
                 json["use_gradient"] = true.into();
             }
+        }
+        // Version 0.7 had it under another name, with 150 as the default, which turned out to be too short
+        if let Some(ms) = json.get("button_wait_ms").and_then(|v| v.as_u64())
+            && ms != 150
+            && json.get("button_hold_ms").is_none()
+        {
+            json["button_hold_ms"] = ms.into();
         }
         let is_older_than_stash = json.get("keybinds").is_some() && json.get("has_stash_keys").is_none();
         let mut s: Settings = serde_json::from_value(json)?;

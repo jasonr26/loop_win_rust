@@ -21,6 +21,7 @@ use crate::win::{self, wide};
 use crate::{accent, shared};
 
 const CLASS: &str = "LoopWinCover";
+const MARK_CLASS: &str = "LoopWinMark";
 /// Asks the maker for a new window.
 const MAKE: u32 = WM_APP;
 
@@ -42,7 +43,7 @@ static COVERS: LazyLock<Mutex<HashMap<WindowId, Cover>>> = LazyLock::new(Mutex::
 static MAKER: LazyLock<isize> = LazyLock::new(|| {
     let (sender, receiver) = channel();
     let run = move || {
-        let class = wide(CLASS);
+        let (class, mark) = (wide(CLASS), wide(MARK_CLASS));
         // SAFETY: plain creation calls and a usual message loop. The strings and `message` outlive the calls.
         unsafe {
             let class = WNDCLASSW {
@@ -53,7 +54,8 @@ static MAKER: LazyLock<isize> = LazyLock::new(|| {
                 ..std::mem::zeroed()
             };
             RegisterClassW(&class);
-            let _ = sender.send(make(HWND_MESSAGE) as isize);
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), lpszClassName: mark.as_ptr(), ..class });
+            let _ = sender.send(make(HWND_MESSAGE, 0) as isize);
             let mut message = MSG::default();
             while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
                 DispatchMessageW(&message);
@@ -66,12 +68,12 @@ static MAKER: LazyLock<isize> = LazyLock::new(|| {
     }
 });
 
-fn make(parent: HWND) -> HWND {
+fn make(parent: HWND, more: WINDOW_EX_STYLE) -> HWND {
     // SAFETY: a plain creation call. The strings outlive it.
     unsafe {
         CreateWindowExW(
-            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            wide(CLASS).as_ptr(),
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | more,
+            wide(if more == 0 { CLASS } else { MARK_CLASS }).as_ptr(),
             wide("LoopWin").as_ptr(),
             WS_POPUP,
             0,
@@ -86,11 +88,24 @@ fn make(parent: HWND) -> HWND {
     }
 }
 
+/// A window that can be drawn with transparent parts, and that clicks go straight through.
+pub fn make_see_through() -> HWND {
+    let style = WS_EX_LAYERED | WS_EX_TRANSPARENT;
+    // SAFETY: the maker lives as long as the program
+    unsafe { SendMessageW(*MAKER as HWND, MAKE, style as WPARAM, 0) as HWND }
+}
+
+/// Closes a window that was made here, on its own thread.
+pub fn close(window: HWND) {
+    // SAFETY: a stale handle only makes this fail
+    unsafe { SendMessageW(window, WM_CLOSE, 0, 0) };
+}
+
 unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     // SAFETY: called by Windows with valid arguments
     unsafe {
         match message {
-            MAKE => make(std::ptr::null_mut()) as LRESULT,
+            MAKE => make(std::ptr::null_mut(), w as u32) as LRESULT,
             WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
             WM_ERASEBKGND => {
                 let mut area = RECT::default();
@@ -188,13 +203,11 @@ impl Cover {
     }
 
     fn close(self) {
-        // SAFETY: the same. The thread that made the window closes it.
-        unsafe {
-            if self.picture != 0 {
-                DwmUnregisterThumbnail(self.picture);
-            }
-            SendMessageW(self.window as HWND, WM_CLOSE, 0, 0);
+        if self.picture != 0 {
+            // SAFETY: nobody else uses the picture
+            unsafe { DwmUnregisterThumbnail(self.picture) };
         }
+        close(self.window as HWND);
     }
 }
 

@@ -58,3 +58,13 @@ fn restoring_can_be_undone() {
         assert_eq!(s, before);
     }
 }
+
+#[test]
+fn only_the_old_default_for_holding_a_button_gets_longer() {
+    let read = |json: &str| Settings::from_json(json).unwrap().button_hold_ms;
+    assert_eq!(read("{}"), 250);
+    assert_eq!(read(r#"{"button_wait_ms": 150}"#), 250);
+    assert_eq!(read(r#"{"button_wait_ms": 300}"#), 300);
+    // Chosen since then
+    assert_eq!(read(r#"{"button_wait_ms": 300, "button_hold_ms": 150}"#), 150);
+}
