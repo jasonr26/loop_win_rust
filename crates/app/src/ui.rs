@@ -1,10 +1,11 @@
 //! The settings window. Every change works at once, and is saved shortly after.
 
 mod about;
+pub mod fonts;
 mod pages;
 mod widgets;
 
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
@@ -22,7 +23,6 @@ use crate::fluent::{self, ROUND};
 use crate::guide::{self, Topic};
 use crate::shared::{self, lock};
 use crate::{accent, hid, hooks, startup};
-pub use pages::PictureKeys;
 use widgets::{button, heading, keycaps, page_button, readable_on, warn};
 
 static OPEN: Mutex<Option<egui::Context>> = Mutex::new(None);
@@ -130,34 +130,7 @@ fn strong() -> FontFamily {
 
 /// Uses the fonts of Windows. Which ones come first depends on the language.
 fn set_fonts(ctx: &egui::Context) {
-    // Each with its number in the file. The second ones in the Chinese files are made for windows like this one.
-    const LATIN: (&str, &str, u32) = ("segoeui.ttf", "seguisb.ttf", 0);
-    const SIMPLIFIED: (&str, &str, u32) = ("msyh.ttc", "msyhbd.ttc", 1);
-    const TRADITIONAL: (&str, &str, u32) = ("msjh.ttc", "msjhbd.ttc", 1);
-    // The others are for names of apps and languages, for which the usual letters are enough
-    let (first, others) = match text::language() {
-        "zh-Hans" => (SIMPLIFIED, [LATIN].as_slice()),
-        "zh-Hant" => (TRADITIONAL, [SIMPLIFIED, LATIN].as_slice()),
-        _ => (LATIN, [SIMPLIFIED].as_slice()),
-    };
-    let folder = std::env::var_os("WINDIR").map(|w| std::path::PathBuf::from(w).join("Fonts")).unwrap_or_default();
-    let mut fonts = egui::FontDefinitions::default();
-    let built_in = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
-    let mut load = |file: &str, index: u32| {
-        if !fonts.font_data.contains_key(file) {
-            let Ok(bytes) = std::fs::read(folder.join(file)) else { return None };
-            let data = egui::FontData { index, ..egui::FontData::from_owned(bytes) };
-            fonts.font_data.insert(file.into(), std::sync::Arc::new(data));
-        }
-        Some(file.to_owned())
-    };
-    let usual: Vec<String> = std::iter::once(&first).chain(others).filter_map(|f| load(f.0, f.2)).collect();
-    let bold = load(first.1, first.2);
-    // Each one is used for the next too, in case that is missing
-    let usual: Vec<String> = usual.into_iter().chain(built_in).collect();
-    fonts.families.insert(strong(), bold.into_iter().chain(usual.clone()).collect());
-    fonts.families.insert(FontFamily::Proportional, usual);
-    ctx.set_fonts(fonts);
+    ctx.set_fonts(fonts::choose(text::language()));
 }
 
 fn style(ctx: &egui::Context) {
@@ -302,6 +275,8 @@ struct App {
     changed_at: Option<Instant>,
     starts_with_windows: bool,
     new_app: String,
+    /// Gets the program that is chosen in the dialog, while that is open.
+    app_picker: Option<Receiver<String>>,
     problem: Option<String>,
     /// The row that is open for changes on the pages with actions.
     open_row: Option<usize>,
@@ -336,6 +311,7 @@ impl App {
             changed_at: None,
             starts_with_windows: startup::is_enabled(),
             new_app: String::new(),
+            app_picker: None,
             problem: None,
             open_row: None,
             open_shortcut: None,

@@ -375,6 +375,7 @@ pub fn target_picker(ui: &mut Ui, id: &str, target: &mut Target) {
                 .response
         });
     });
+    note(ui, t("trigger.moves.note"));
 }
 
 /// Says what a person should know about the trigger they picked.
@@ -404,6 +405,7 @@ pub fn press_options(ui: &mut Ui, keys: &str, twice: &mut bool, keeps_job: &mut 
     let chord = Chord::parse(keys);
     let is_button = chord.keys().any(|k| k.is_mouse_button() || k.logitech_control().is_some());
     toggle(ui, t(if is_button { "trigger.double-click" } else { "trigger.two-presses" }), twice);
+    note(ui, t("trigger.twice.note"));
     if !chord.has_mouse_button() {
         return;
     }

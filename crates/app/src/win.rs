@@ -3,6 +3,7 @@
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use loopwin_core::geometry::{Rect, Screen};
@@ -22,6 +23,7 @@ use windows_sys::Win32::System::Threading::{
     OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, QueryFullProcessImageNameW,
     WaitForSingleObject,
 };
+use windows_sys::Win32::UI::Controls::Dialogs::*;
 use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
 use windows_sys::Win32::UI::Input::*;
@@ -523,4 +525,42 @@ pub fn languages() -> Vec<String> {
     }
     // They end with zeros
     names.split(|&c| c == 0).take(count as usize).map(String::from_utf16_lossy).collect()
+}
+
+/// Lets the person choose a program in the dialog of Windows, and passes on the name of its file. The dialog has a thread
+/// of its own, so that everything else goes on. `done` is called when it closes.
+pub fn pick_program(title: &str, done: impl FnOnce() + Send + 'static) -> Receiver<String> {
+    let (sender, receiver) = channel();
+    let title = wide(title);
+    // SAFETY: always safe to call
+    let owner = unsafe { GetForegroundWindow() } as isize;
+    std::thread::spawn(move || {
+        // A shortcut, such as one from the desktop, gives the program that it opens
+        let filter = wide("*.exe, *.lnk\0*.exe;*.lnk\0");
+        let folder = wide(&std::env::var("ProgramFiles").unwrap_or_default());
+        let mut path = [0u16; 4096];
+        let mut dialog = OPENFILENAMEW {
+            lStructSize: size_of::<OPENFILENAMEW>() as u32,
+            hwndOwner: owner as HWND,
+            lpstrFilter: filter.as_ptr(),
+            lpstrFile: path.as_mut_ptr(),
+            nMaxFile: path.len() as u32,
+            lpstrInitialDir: folder.as_ptr(),
+            lpstrTitle: title.as_ptr(),
+            Flags: OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_HIDEREADONLY | OFN_NOCHANGEDIR,
+            ..Default::default()
+        };
+        // SAFETY: the texts and the space for the path outlive the call
+        if unsafe { GetOpenFileNameW(&mut dialog) } != 0 {
+            let length = path.iter().position(|&c| c == 0).unwrap_or(path.len());
+            let path = String::from_utf16_lossy(&path[..length]);
+            let name = path.rsplit(['\\', '/']).next().unwrap_or_default();
+            if name.to_lowercase().ends_with(".exe") {
+                let _ = sender.send(name.to_owned());
+            }
+        }
+        drop(sender);
+        done();
+    });
+    receiver
 }

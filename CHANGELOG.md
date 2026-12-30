@@ -5,9 +5,11 @@ Each release takes its notes from here. Lines aren't wrapped, because GitHub wou
 ## 0.9.0
 
 - **Clearer settings.** The pages now follow what LoopWin does: the **Guide** comes first, then **Snap**, **Stash** and **Drag**, then the pages about LoopWin itself. Snap and Stash look alike and start with the triggers, which they share. Details that you rarely need are behind **More**. The trigger is now set under **Snap** or **Stash**, colors, speed and spacing are under **Appearance**, and tested mice are under **About**. All your settings stay as they are.
+- **Explanations.** Options whose name doesn't say it all now have a short explanation below them.
+- **Apps to leave alone.** Under **General**, **Browse** lets you choose the program of an app, so that you don't have to type its name.
 - **Chinese.** LoopWin speaks Simplified and Traditional Chinese, and so do its setup and its README. It follows the language of Windows, and you can choose another one under **General**. The texts of each language are in one simple file, so anyone can correct them or add a language on GitHub.
 - **Commands.** Scripts, a Stream Deck and other apps can control LoopWin while it runs, such as with `loopwin run left-half`. `loopwin list` shows everything it can do. Under **General** you can copy a command that works anywhere, or turn on the word `loopwin` for terminals.
-- **The ring** is the new name of the circle that opens around the pointer. The Guide shows Snap, Stash and Drag in the same order as the settings.
+- **The ring** is the new name of the circle that opens around the pointer. The Guide shows Snap, Stash and Drag in the same order as the settings, and its moving pictures show the mouse button and the keys that you really set.
 
 ## 0.8.0
 

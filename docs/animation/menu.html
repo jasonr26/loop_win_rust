@@ -46,8 +46,8 @@ const CAPTIONS = [
   [T.swing - 0.05, T.release - 0.1, 'Flick'],
   [T.release - 0.1, 7.0, 'Let go'],
   [T.ctrl - 0.3, T.point - 0.1, 'Stash a window at the edge', 'keys'],
-  [T.point - 0.1, T.leave - 0.1, 'Point at it, and it slides out'],
-  [T.leave - 0.1, T.end - 0.2, 'Move away, and it hides'],
+  [T.point - 0.1, T.leave - 0.1, 'Point at it, and it slides out', 'mouse'],
+  [T.leave - 0.1, T.end - 0.2, 'Move away, and it hides', 'mouse'],
 ];
 
 const WORDS = {
@@ -61,6 +61,7 @@ const WORDS = {
     'Point at it, and it slides out': '指向它，窗口就滑出来',
     'Move away, and it hides': '移开，它又藏起来',
     'Right Ctrl': '右 Ctrl',
+    'or': '或',
     'Photos': '照片',
     'Trip notes': '旅行笔记',
     'Weekend in the mountains': '山里的周末',
@@ -88,6 +89,7 @@ const WORDS = {
     'Point at it, and it slides out': '指向它，視窗就滑出來',
     'Move away, and it hides': '移開，它又藏起來',
     'Right Ctrl': '右 Ctrl',
+    'or': '或',
     'Photos': '相片',
     'Trip notes': '旅行筆記',
     'Weekend in the mountains': '山裡的週末',
@@ -265,23 +267,29 @@ function key(s, x, y, down) {
 function caption(t) {
   const now = CAPTIONS.find(([a, b]) => t >= a && t < b);
   if (!now) return;
-  const [a, b, words, keys] = now;
+  const [a, b, words, shown] = now, keys = shown === 'keys', triggers = shown !== 'mouse';
   // Lines that follow each other stay in place
   const before = CAPTIONS.some(o => o[1] === a), after = CAPTIONS.some(o => o[0] === b);
   const shows = (before ? 1 : during(t, a, a + .2)) * (after ? 1 : 1 - during(t, b - .2, b));
   c.save(); c.globalAlpha = shows; c.translate(0, 12 * (1 - shows));
   c.font = `600 25px ${FONT}`;
-  const wide = c.measureText(say(words)).width, left = keys ? 178 : 42;
-  const w = left + wide + 70, x = Math.round((W - w) / 2), y = H - 116;
+  const wide = c.measureText(say(words)).width;
+  c.font = `600 19px ${FONT}`;
+  // The mouse, "or", Right Ctrl, and for Stash "+" and D
+  const [or, ctrl, d] = ['or', 'Right Ctrl', 'D'].map(s => c.measureText(say(s)).width);
+  const second = 22 + 42 + 14 + or + 14, plus = second + ctrl + 26 + 9, last = plus + 11 + 9;
+  const left = !triggers ? 64 : keys ? last + d + 26 : second + ctrl + 26;
+  const w = left + 22 + wide + 28, x = Math.round((W - w) / 2), y = H - 116;
   c.save(); c.shadowColor = 'rgba(0,0,30,.45)'; c.shadowBlur = 18; c.shadowOffsetY = 4;
   box(x, y, w, 86, 20, '#1b2140'); c.restore();
+  mouse(x + 22, y + 12, (t >= T.hold && t < T.place) || (t >= T.press && t < T.release));
+  if (triggers) text('or', x + 22 + 42 + 14, y + 49, 19, '#c3cae0', 600);
+  if (triggers) key('Right Ctrl', x + second, y + 22, keys && t >= T.ctrl && t < T.stash + .3);
   if (keys) {
-    const first = key('Right Ctrl', x + 22, y + 22, t >= T.ctrl && t < T.stash + .3);
-    key('D', x + 22 + first + 8, y + 22, t >= T.stash - .05 && t < T.stash + .2);
-  } else {
-    mouse(x + 22, y + 12, (t >= T.hold && t < T.place) || (t >= T.press && t < T.release));
+    text('+', x + plus, y + 49, 19, '#c3cae0', 600);
+    key('D', x + last, y + 22, t >= T.stash - .05 && t < T.stash + .2);
   }
-  text(words, x + left + 44, y + 52, 25, '#fff', 600);
+  text(words, x + left + 22, y + 52, 25, '#fff', 600);
   c.restore();
 }
 

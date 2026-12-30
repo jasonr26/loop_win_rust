@@ -1,21 +1,24 @@
 //! The pages for the functions of LoopWin and for how it works. Snap and Stash are built alike, and the guide follows
 //! the same order.
 
+use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, RichText, Ui};
 use loopwin_core::action::Direction;
 use loopwin_core::command;
+use loopwin_core::keys::{Chord, Key};
 use loopwin_core::settings::{
     AccentSource, Animation, Keybind, Part, SLOTS, Settings, Target, default_keybinds, default_menu_actions,
     suggested_shortcuts,
 };
 use loopwin_core::text::{self, LANGUAGES, t, tf};
 
+use super::fonts;
 use super::widgets::*;
 use super::{App, DEFAULTS, Page, Slot};
 use crate::fluent::{Kind, boxed};
-use crate::guide::{self, Topic};
+use crate::guide::{self, PictureKeys, Topic};
 use crate::paint::Paint;
 use crate::{accent, shared, startup, stash, win};
 
@@ -43,18 +46,32 @@ fn keys_for(settings: &Settings, direction: Direction) -> Option<&str> {
     found.map(|k| k.keys.as_str())
 }
 
-/// The keys as the pictures show them.
-pub struct PictureKeys {
-    pub hold: String,
-    pub stash: String,
+/// A trigger as the pictures show it.
+fn pictured(keys: &str) -> guide::Trigger {
+    let chord = Chord::parse(keys);
+    let is_button = |k: &Key| k.is_mouse_button() || k.logitech_control().is_some();
+    let button = chord.keys().find(is_button).map(|k| match k.to_string().as_str() {
+        "Left mouse button" => guide::Part::Left,
+        "Right mouse button" => guide::Part::Right,
+        "Middle mouse button" => guide::Part::Middle,
+        "Back mouse button" => guide::Part::Back,
+        "Forward mouse button" => guide::Part::Forward,
+        _ => guide::Part::Other,
+    });
+    let keys = chord.keys().filter(|k| !is_button(k)).map(|k| text::key(&k.to_string()).to_owned()).collect();
+    guide::Trigger { keys, button }
 }
 
 impl App {
     pub fn picture_keys(&self) -> PictureKeys {
         let s = &self.settings;
-        let hold = [&s.hold_trigger, &s.click_trigger].into_iter().find(|k| !k.is_empty());
+        let set = [&s.click_trigger, &s.hold_trigger].into_iter().filter(|k| !k.is_empty());
+        let mut triggers: Vec<_> = set.map(|k| pictured(k)).collect();
+        if triggers.is_empty() {
+            triggers.push(guide::Trigger { keys: Vec::new(), button: Some(guide::Part::Other) });
+        }
         PictureKeys {
-            hold: hold.map_or_else(|| t("trigger.keyboard").into(), |k| text::keys(k)),
+            triggers,
             stash: keys_for(s, Direction::StashLeft).map_or_else(|| t("page.stash").into(), text::keys),
         }
     }
@@ -148,6 +165,7 @@ impl App {
                     rule(ui);
                     let (now, first) = (&mut s.hold_menu_delay_ms, DEFAULTS.hold_menu_delay_ms);
                     slider(ui, t("trigger.delay"), now, first, 0..=600, " ms");
+                    note(ui, t("trigger.delay.note"));
                 }
                 rule(ui);
                 target_picker(ui, "hold target", &mut s.hold_target);
@@ -197,14 +215,16 @@ impl App {
         section(ui, t("options"), "");
         card(ui, |ui| {
             toggle(ui, t("snap.pointer-screen"), &mut s.move_to_pointer_screen);
+            note(ui, t("snap.pointer-screen.note"));
             line(ui);
             toggle(ui, t("snap.to-front"), &mut s.focus_after_move);
-            note(ui, t("snap.also-shortcuts"));
+            note(ui, t("snap.to-front.note"));
             line(ui);
             toggle(ui, t("snap.first-size"), &mut s.restart_cycles);
-            note(ui, t("snap.also-shortcuts"));
+            note(ui, t("snap.first-size.note"));
             line(ui);
             toggle(ui, t("snap.ring"), &mut s.show_menu);
+            note(ui, t("snap.ring.note"));
             if s.show_menu {
                 line(ui);
                 let (now, first) = (&mut s.menu_thickness, DEFAULTS.menu_thickness);
@@ -212,6 +232,7 @@ impl App {
                 line(ui);
                 let (now, first) = (&mut s.menu_corner_radius, DEFAULTS.menu_corner_radius);
                 slider(ui, t("snap.ring.roundness"), now, first, 5.0..=50.0, "");
+                note(ui, t("snap.ring.roundness.note"));
             }
         });
     }
@@ -258,12 +279,16 @@ impl App {
         section(ui, t("options"), "");
         card(ui, |ui| {
             slider(ui, t("stash.strip"), &mut s.stash_strip, DEFAULTS.stash_strip, 1.0..=60.0, " px");
+            note(ui, t("stash.strip.note"));
             line(ui);
             slider(ui, t("stash.border"), &mut s.stash_border, DEFAULTS.stash_border, 0.0..=10.0, " px");
+            note(ui, t("stash.border.note"));
             line(ui);
             toggle(ui, t("stash.focus"), &mut s.stash_focus);
+            note(ui, t("stash.focus.note"));
             line(ui);
             toggle(ui, t("stash.outer-edge"), &mut s.stash_outer_edge);
+            note(ui, t("stash.outer-edge.note"));
             line(ui);
             toggle(ui, t("stash.home"), &mut s.stash_returns_home);
             note(ui, t("stash.home.note"));
@@ -324,7 +349,14 @@ impl App {
         section(ui, t("general.language"), "");
         card(ui, |ui| {
             let now = &mut self.settings.language;
-            let name = |code: &str| if code.is_empty() { t("general.language.system") } else { text::name_of(code) };
+            let name = |code: &str| match code {
+                "" => t("general.language.system"),
+                code if fonts::can_show(code) => text::name_of(code),
+                // In the letters that there are
+                "zh-Hans" => "Simplified Chinese",
+                "zh-Hant" => "Traditional Chinese",
+                code => text::name_of(code),
+            };
             row(ui, t("general.language"), |ui| {
                 boxed(ui, Kind::Button, |ui| {
                     egui::ComboBox::from_id_salt("language")
@@ -340,6 +372,10 @@ impl App {
                 });
             });
         });
+
+        if !fonts::can_show(&self.settings.language) {
+            warn(ui, t("general.language.no-font"));
+        }
 
         self.excluded_apps(ui);
         self.commands(ui);
@@ -366,6 +402,10 @@ impl App {
                 s.excluded_apps.remove(i);
             }
             line(ui);
+            let picked = self.app_picker.as_ref().map(|picker| picker.try_recv());
+            if picked.as_ref().is_some_and(|p| *p != Err(TryRecvError::Empty)) {
+                self.app_picker = None;
+            }
             ui.horizontal(|ui| {
                 boxed(ui, Kind::Field, |ui| {
                     let field =
@@ -380,6 +420,14 @@ impl App {
                 };
                 if button(ui, t("add")).clicked() {
                     add(std::mem::take(&mut self.new_app));
+                }
+                if let Some(Ok(name)) = picked {
+                    add(name);
+                }
+                if button(ui, t("general.browse")).clicked() && self.app_picker.is_none() {
+                    let context = ui.ctx().clone();
+                    self.app_picker =
+                        Some(win::pick_program(t("general.browse.title"), move || context.request_repaint()));
                 }
                 boxed(ui, Kind::Button, |ui| {
                     ui.menu_button(t("general.pick-app"), |ui| {
@@ -474,6 +522,7 @@ impl App {
         ui.add_space(4.0);
         card(ui, |ui| {
             toggle(ui, t("look.blend"), &mut s.use_gradient);
+            note(ui, t("look.blend.note"));
             if s.accent_source == AccentSource::Custom {
                 line(ui);
                 row(ui, t("look.color"), |ui| ui.color_edit_button_srgb(&mut s.accent));
@@ -494,6 +543,7 @@ impl App {
                 line(ui);
                 let (now, first) = (&mut s.preview_padding, DEFAULTS.preview_padding);
                 slider(ui, t("look.preview.padding"), now, first, 0.0..=30.0, " px");
+                note(ui, t("look.preview.padding.note"));
                 line(ui);
                 let (now, first) = (&mut s.preview_corner_radius, DEFAULTS.preview_corner_radius);
                 slider(ui, t("look.preview.corners"), now, first, 0.0..=30.0, " px");
@@ -510,7 +560,7 @@ impl App {
             }
         });
 
-        section(ui, t("look.spacing"), "");
+        section(ui, t("look.spacing"), t("look.spacing.note"));
         card(ui, |ui| {
             slider(ui, t("look.spacing.windows"), &mut s.window_gap, DEFAULTS.window_gap, 0.0..=60.0, " px");
             line(ui);
@@ -536,6 +586,7 @@ impl App {
             });
             line(ui);
             toggle(ui, t("look.glide"), &mut s.glide);
+            note(ui, t("look.glide.note"));
             if s.glide && s.animation == Animation::Instant {
                 warn(ui, t("look.glide.instant"));
             }
@@ -586,8 +637,10 @@ impl App {
         section(ui, t("keys.options"), "");
         card(ui, |ui| {
             toggle(ui, t("keys.shift"), &mut s.shift_reverses_cycles);
+            note(ui, t("keys.shift.note"));
             line(ui);
             slider(ui, t("keys.step"), &mut s.step_size, DEFAULTS.step_size, 5.0..=200.0, " px");
+            note(ui, t("keys.step.note"));
         });
     }
 
@@ -723,14 +776,14 @@ impl App {
                     ui.label(t("guide.choose-trigger"));
                 } else {
                     ui.label(t(if s.click_twice { "guide.point-hold-twice" } else { "guide.point-hold" }));
-                    trigger_caps(ui, &s.click_trigger);
+                    ui.horizontal(|ui| trigger_caps(ui, &s.click_trigger));
                 }
                 if !s.hold_trigger.is_empty() {
                     ui.label(t(match s.hold_target {
                         Target::Focused => "guide.or-hold-focused",
                         Target::UnderPointer => "guide.or-hold",
                     }));
-                    trigger_caps(ui, &s.hold_trigger);
+                    ui.horizontal(|ui| trigger_caps(ui, &s.hold_trigger));
                 }
                 open(ui, Page::Snap, &open_name(Page::Snap));
             });
@@ -756,7 +809,7 @@ impl App {
                 ui.label(bold(t("guide.stash.same")));
                 for keys in [&s.click_trigger, &s.hold_trigger] {
                     if !keys.is_empty() {
-                        trigger_caps(ui, keys);
+                        ui.horizontal(|ui| trigger_caps(ui, keys));
                     }
                 }
                 open(ui, Page::Stash, &open_name(Page::Stash));
@@ -771,7 +824,11 @@ impl App {
             line(ui);
             topic(ui, Topic::Peek, "guide.back", &mut |ui| {
                 ui.label(t("guide.back.1"));
-                key_line(ui, Direction::Unstash, "guide.back.2");
+                if [Direction::Unstash, Direction::UnstashAll].iter().any(|d| keys_for(&s, *d).is_some()) {
+                    ui.label(t("guide.back.2"));
+                }
+                key_line(ui, Direction::Unstash, "guide.back.one");
+                key_line(ui, Direction::UnstashAll, "guide.back.all");
             });
         });
 
@@ -787,14 +844,16 @@ impl App {
             });
         });
 
-        section(ui, t("nav.loopwin"), "");
+        section(ui, Page::Keyboard.name(), "");
         card(ui, |ui| {
             topic(ui, Topic::Shortcuts, "guide.keyboard", &mut |ui| {
                 ui.label(t("guide.keyboard.1"));
                 open(ui, Page::Keyboard, &open_name(Page::Keyboard));
             });
-            line(ui);
-            ui.label(heading(t("guide.good-to-know"), 15.0));
+        });
+
+        section(ui, t("guide.good-to-know"), "");
+        card(ui, |ui| {
             ui.label(t("guide.good-to-know.1"));
             ui.label(t("guide.good-to-know.2"));
         });
