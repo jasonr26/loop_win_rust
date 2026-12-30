@@ -11,6 +11,7 @@ Each release takes its notes from here. Lines aren't wrapped, because GitHub wou
 - **Commands.** Scripts, a Stream Deck and other apps can control LoopWin while it runs, such as with `loopwin run left-half`. `loopwin list` shows everything it can do. Under **General** you can copy a command that works anywhere, or turn on the word `loopwin` for terminals.
 - **Update reminder.** While a new version waits, the icon next to the clock has a red dot, and the settings show **Update to** with the new version below the pages. Both stay until you update. There is still only one notification for each version, and nothing is installed without your click.
 - **The ring** is the new name of the circle that opens around the pointer. The Guide shows Snap, Stash and Drag in the same order as the settings, and its moving pictures show the mouse button and the keys that you really set.
+- **Fixed:** a snapped window that you dragged away quickly could end up a little behind the pointer.
 
 ## 0.8.0
 

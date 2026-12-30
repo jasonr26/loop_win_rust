@@ -1301,7 +1301,7 @@ mod windows {
         c.check("and it keeps that", size(now) == size(home), format!(": {now:?}"));
         c.check(
             "under the pointer",
-            now[0] < 500 && 500 < now[2] && now[1] < 300 && 300 < now[1] + 40,
+            now[0] < 500 && 500 < now[2] && (now[1] + 12 - 300).abs() <= 5,
             format!(": {now:?}"),
         );
 

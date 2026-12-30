@@ -520,22 +520,30 @@ fn resize(window: HWND, size: (f64, f64), border: [i32; 4]) {
     if unsafe { IsHungAppWindow(window) } != 0 {
         return;
     }
-    let dragged = win::is_drag_button_held() && is_held(window);
-    let now = visible_part(window, border);
-    if dragged && !let_go(window) {
-        // The size comes back once the person lets go
-        return;
+    let mut dragged = win::is_drag_button_held() && is_held(window);
+    let (mut now, mut start) = (visible_part(window, border), grip());
+    if dragged {
+        (now, start) = caught_up(window, border);
+        if !is_held(window) {
+            // Let go meanwhile
+            dragged = false;
+            (now, start) = (visible_part(window, border), grip());
+        } else if !let_go(window) {
+            // The size comes back once the person lets go
+            return;
+        }
     }
     if dragged {
         // Windows takes the end of a drag as a change of mind, and puts the window back to where the drag began
         set_outer(window, now, border);
     }
-    let start = grip();
     let wanted = drag::with_size(now, size, start);
+    let mut pointer = if dragged { grip() } else { start };
+    let at_pointer =
+        |frame: Rect, (x, y): (f64, f64)| Rect { x: frame.x + x - start.0, y: frame.y + y - start.1, ..frame };
     if !wanted.is_close_to(&now, 1.0) {
         let settings = shared::settings();
         let mut clock = Clock::new(if settings.glide { settings.animation.glide() } else { 0.0 });
-        let mut pointer = start;
         let mut held = dragged;
         // Follows the pointer until the button goes up
         let mut under_pointer = |frame: Rect| {
@@ -543,7 +551,7 @@ fn resize(window: HWND, size: (f64, f64), border: [i32; 4]) {
             if held {
                 pointer = grip();
             }
-            Rect { x: frame.x + pointer.0 - start.0, y: frame.y + pointer.1 - start.1, ..frame }
+            at_pointer(frame, pointer)
         };
         while let Some(t) = clock.next_frame() {
             if !dragged && is_held(window) {
@@ -556,7 +564,37 @@ fn resize(window: HWND, size: (f64, f64), border: [i32; 4]) {
         set_outer(window, under_pointer(wanted), border);
     }
     if dragged && win::is_drag_button_held() {
+        // Windows goes on from where the pointer is then, so the window has to be there too
+        for _ in 0..5 {
+            if grip() == pointer {
+                break;
+            }
+            pointer = grip();
+            set_outer(window, at_pointer(wanted, pointer), border);
+        }
         take_hold(window);
+    }
+}
+
+/// Where a dragged window is, and the pointer position that belongs to it.
+///
+/// The window follows the pointer a little late, so this waits for a moment in which the pointer rests. If there is
+/// none, the difference is only what the pointer moves in about a millisecond.
+fn caught_up(window: HWND, border: [i32; 4]) -> (Rect, (f64, f64)) {
+    const REST: Duration = Duration::from_millis(5);
+    const PATIENCE: Duration = Duration::from_millis(40);
+    let started = Instant::now();
+    let (mut pointer, mut since) = (grip(), started);
+    loop {
+        std::thread::sleep(Duration::from_millis(1));
+        let now = visible_part(window, border);
+        let next = grip();
+        if (next == pointer && since.elapsed() >= REST) || started.elapsed() > PATIENCE || !is_held(window) {
+            return (now, pointer);
+        }
+        if next != pointer {
+            (pointer, since) = (next, Instant::now());
+        }
     }
 }
 
