@@ -1,7 +1,7 @@
 //! The settings window. Every change works at once, and is saved shortly after.
 
 mod about;
-pub mod fonts;
+mod fonts;
 mod pages;
 mod widgets;
 

@@ -14,7 +14,6 @@ use loopwin_core::settings::{
 };
 use loopwin_core::text::{self, LANGUAGES, t, tf};
 
-use super::fonts;
 use super::widgets::*;
 use super::{App, DEFAULTS, Page, Slot};
 use crate::fluent::{Kind, boxed};
@@ -351,10 +350,6 @@ impl App {
             let now = &mut self.settings.language;
             let name = |code: &str| match code {
                 "" => t("general.language.system"),
-                code if fonts::can_show(code) => text::name_of(code),
-                // In the letters that there are
-                "zh-Hans" => "Simplified Chinese",
-                "zh-Hant" => "Traditional Chinese",
                 code => text::name_of(code),
             };
             row(ui, t("general.language"), |ui| {
@@ -372,10 +367,6 @@ impl App {
                 });
             });
         });
-
-        if !fonts::can_show(&self.settings.language) {
-            warn(ui, t("general.language.no-font"));
-        }
 
         self.excluded_apps(ui);
         self.commands(ui);

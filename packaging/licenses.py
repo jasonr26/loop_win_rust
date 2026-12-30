@@ -31,5 +31,9 @@ for p in sorted((packages[i] for i in needed), key=lambda p: (p["name"], p["vers
     for file in sorted(pathlib.Path(p["manifest_path"]).parent.iterdir()):
         if file.is_file() and file.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "NOTICE", "UNLICENSE")):
             out.append(file.read_text(encoding="utf-8", errors="replace").strip() + "\n")
+out.append("=" * 70)
+out.append("Noto Sans SC and Noto Sans TC, with only some letters  (OFL-1.1)  https://github.com/notofonts/noto-cjk\n")
+fonts = pathlib.Path(__file__).parent.parent / "crates/app/fonts"
+out.append((fonts / "OFL.txt").read_text(encoding="utf-8").strip() + "\n")
 sys.stdout.reconfigure(encoding="utf-8")
 print("\n".join(out))

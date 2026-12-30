@@ -23,4 +23,8 @@ Change it in its file and send a pull request. If you would rather not use Git, 
 2. Add one line to `LANGUAGES` in [crates/core/src/text.rs](../crates/core/src/text.rs).
 3. Run `cargo test -p loopwin-core`. It names every text that is missing or has lost a word in braces.
 
-Languages that the font Segoe UI can't show also need a font, which is chosen in `crates/app/src/ui.rs`.
+Languages that the font Segoe UI can't show also need a font, which is chosen in `crates/app/src/ui/fonts.rs`.
+
+## Chinese
+
+The Chinese fonts of LoopWin have only the letters that its texts use. A test fails when a text has a new one. Then run [packaging/fonts.py](../packaging/fonts.py), or leave that to us.

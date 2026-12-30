@@ -76,7 +76,7 @@ trigger.asleep = The mouse isn't connected, or it is asleep. Move it to wake it 
 trigger.help = Nothing happens when I press my mouse button
 trigger.help.1 = Some buttons never reach Windows. On many Logitech mice LoopWin reads them from the mouse itself, such as mode shift and the gesture button. Press Change or Record first, and give the mouse a second to wake up.
 trigger.help.2 = If another app already controls the button, such as Mouser or Logi Options+, set the button to do nothing in that app, then record it here.
-trigger.help.3 = For any other mouse, open the app that came with it, let the button press F13, and record that here. F13 to F24 are real keys that keyboards no longer have, so nothing else uses them.
+trigger.help.3 = For any other mouse, open the app that came with it, let the button press F13, and record that here. F13 to F24 are real keys that most keyboards don't have, so other shortcuts rarely use them.
 
 # ---- Snap
 snap.intro = Flick a window toward a side, and it snaps into place.
@@ -141,7 +141,6 @@ general.start = Start
 general.start-with-windows = Start with Windows
 general.language = Language
 general.language.system = Same as Windows
-general.language.no-font = This PC has no font for Chinese, so LoopWin stays in English. You can add one in the Windows settings, under Optional features.
 general.apps = Leave these apps alone
 general.apps.note = LoopWin ignores their windows.
 general.fullscreen = Full-screen apps, such as games
@@ -308,12 +307,12 @@ privacy.title = Privacy
 privacy.1 = LoopWin connects to the internet only to look for updates on GitHub, and to get one when you ask for it. It sends nothing about you or what you do. As with any website, GitHub sees your internet address.
 privacy.2 = LoopWin doesn't store or log what you type.
 privacy.3 = For stashed windows, it keeps the program's name and the window's place on this PC, to bring them back.
-privacy.4 = For the frosted glass it takes a tiny blurred picture of the screen each time the ring opens. That picture is never saved.
+privacy.4 = For the frosted glass it takes a tiny picture of the screen each time the ring opens, and blurs it. That picture is never saved.
 
 # ---- Reports. What goes to GitHub itself is always in English.
 report.mouse = These details are added.
 report.problem = These details help to find the cause.
-report.public = Reports are public, so your name, files and apps aren't in them.
+report.public = Reports are public, so what LoopWin fills in doesn't include your name, files or apps.
 report.continue = Continue on GitHub
 report.copy = Copy details
 report.copied = Copied

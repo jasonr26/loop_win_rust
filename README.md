@@ -99,7 +99,7 @@ Under **Snap** you can change what each side does. The keys are under **Keyboard
 | --- | --- |
 | Middle, back, forward, or any key | Record it. |
 | Hidden buttons on a Logitech mouse, such as mode shift or the gesture button | Record it. LoopWin reads it from the mouse itself, over Bluetooth, a receiver or a cable, if the mouse lets software take over its buttons. |
-| Hidden buttons on other mice | In the app that came with your mouse, set the button to press F13. Then record it. Hardly any keyboard has an F13 key, so nothing else uses it. |
+| Hidden buttons on other mice | In the app that came with your mouse, set the button to press F13. Then record it. Hardly any keyboard has an F13 key, so other shortcuts rarely use it. |
 
 The middle, back and forward buttons keep their usual job. Click quickly, and the app under the pointer gets the click.
 Hold the button for a moment or move toward a side, and it opens the ring. Under **More** next to the trigger you can set how
@@ -232,6 +232,7 @@ Python.
 
 LoopWin follows the behavior and layouts of [Loop](https://github.com/MrKai77/Loop) by Kai Azim and contributors. It is a
 separate project, not made or endorsed by them. [Mouser](https://github.com/TomBadash/Mouser) showed how to reach the hidden
-buttons of Logitech mice.
+buttons of Logitech mice. Chinese texts use [Noto Sans](https://github.com/notofonts/noto-cjk), also known as Source Han Sans,
+under the [SIL Open Font License](crates/app/fonts/OFL.txt).
 
 GPL-3.0-only, the same license as Loop. See [LICENSE](LICENSE).

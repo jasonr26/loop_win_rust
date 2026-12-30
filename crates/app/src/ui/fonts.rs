@@ -1,4 +1,8 @@
-//! The fonts of the settings window. They come with Windows, so that LoopWin doesn't have to bring any.
+//! The fonts of the settings window. Latin letters use the font of Windows. Chinese has its own, Noto Sans (Source Han
+//! Sans), because the two Chinese fonts of Windows don't look alike, and the bold one is heavy.
+//!
+//! The files have only the letters of LoopWin's own texts, which keeps them small. `packaging/fonts.py` makes them.
+//! Other letters, such as in names of apps, come from the fonts of Windows.
 
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
@@ -7,61 +11,65 @@ use eframe::egui::{FontData, FontDefinitions, FontFamily};
 
 use super::strong;
 
-/// The usual file, the bold one, and the number of the font in them.
-type Font = (&'static str, &'static str, u32);
+/// For normal text and for headings.
+type Pair = [(&'static str, &'static [u8]); 2];
 
-const LATIN: Font = ("segoeui.ttf", "seguisb.ttf", 0);
-/// The first one that is there is used. The second fonts in the newer files are made for windows like this one.
-const SIMPLIFIED: [Font; 3] =
-    [("msyh.ttc", "msyhbd.ttc", 1), ("simsun.ttc", "simhei.ttf", 1), ("Deng.ttf", "Dengb.ttf", 0)];
-const TRADITIONAL: [Font; 2] = [("msjh.ttc", "msjhbd.ttc", 1), ("mingliu.ttc", "mingliu.ttc", 1)];
+macro_rules! own {
+    ($language:literal) => {
+        [
+            ($language, include_bytes!(concat!("../../fonts/", $language, "-regular.ttf"))),
+            (concat!($language, " bold"), include_bytes!(concat!("../../fonts/", $language, "-semibold.ttf"))),
+        ]
+    };
+}
+const SIMPLIFIED: Pair = own!("zh-Hans");
+const TRADITIONAL: Pair = own!("zh-Hant");
+
+/// A file of Windows, and the number of the font in it.
+type File = (&'static str, u32);
+
+const LATIN: File = ("segoeui.ttf", 0);
+const LATIN_BOLD: File = ("seguisb.ttf", 0);
+/// The first one that is there is used, for Traditional from the end. The second fonts in the newer files are made for
+/// windows like this one.
+const CHINESE: [File; 5] = [("msyh.ttc", 1), ("simsun.ttc", 1), ("Deng.ttf", 0), ("mingliu.ttc", 1), ("msjh.ttc", 1)];
 
 static FOLDER: LazyLock<PathBuf> =
     LazyLock::new(|| std::env::var_os("WINDIR").map(|w| PathBuf::from(w).join("Fonts")).unwrap_or_default());
 
-fn is_there(font: &&Font) -> bool {
-    FOLDER.join(font.0).exists()
-}
-
-/// The best font for a language that needs more than Latin letters. Each kind of Chinese can stand in for the other.
-fn chinese(language: &str) -> Option<&'static Font> {
-    let (best, other) = match language {
-        "zh-Hant" => (TRADITIONAL.as_slice(), SIMPLIFIED.as_slice()),
-        _ => (SIMPLIFIED.as_slice(), TRADITIONAL.as_slice()),
-    };
-    best.iter().chain(other).find(is_there)
-}
-
-/// Whether this PC can show the texts of a language.
-pub fn can_show(language: &str) -> bool {
-    static HAS_CHINESE: LazyLock<bool> = LazyLock::new(|| chinese("zh-Hans").is_some());
-    !language.starts_with("zh") || *HAS_CHINESE
-}
-
 pub fn choose(language: &str) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     let built_in = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
-    // Names of apps and languages can be Chinese in any language
-    let order = match (chinese(language), language.starts_with("zh")) {
-        (Some(font), true) => vec![font, &LATIN],
-        (Some(font), false) => vec![&LATIN, font],
-        (None, _) => vec![&LATIN],
+    let mut add = |pair: Pair| {
+        pair.map(|(name, bytes)| {
+            fonts.font_data.insert(name.into(), Arc::new(FontData::from_static(bytes)));
+            name.to_owned()
+        })
     };
-    let mut load = |file: &str, index: u32| {
-        let name = format!("{file} {index}");
-        if !fonts.font_data.contains_key(&name) {
-            let bytes = std::fs::read(FOLDER.join(file)).ok()?;
-            fonts.font_data.insert(name.clone(), Arc::new(FontData { index, ..FontData::from_owned(bytes) }));
-        }
-        Some(name)
+    let (simplified, traditional) = (add(SIMPLIFIED), add(TRADITIONAL));
+    // The list of languages needs both
+    let ([usual, bold], [other, _]) =
+        if language == "zh-Hant" { (traditional, simplified) } else { (simplified, traditional) };
+    let mut load = |(file, index): File| {
+        let bytes = std::fs::read(FOLDER.join(file)).ok()?;
+        fonts.font_data.insert(file.into(), Arc::new(FontData { index, ..FontData::from_owned(bytes) }));
+        Some(file.to_owned())
     };
-    let usual: Vec<String> = order.iter().filter_map(|f| load(f.0, f.2)).collect();
-    // Files with a single font have it at 0
-    let bold = load(order[0].1, if order[0].1.ends_with(".ttc") { order[0].2 } else { 0 });
-    // Each one is used for the next too, in case that is missing
-    let usual: Vec<String> = usual.into_iter().chain(built_in).collect();
-    fonts.families.insert(strong(), bold.into_iter().chain(usual.clone()).collect());
-    fonts.families.insert(FontFamily::Proportional, usual);
+    let (latin, latin_bold) = (load(LATIN), load(LATIN_BOLD));
+    let is_there = |file: &File| FOLDER.join(file.0).exists();
+    let chinese = match language {
+        "zh-Hant" => CHINESE.into_iter().rev().find(is_there),
+        _ => CHINESE.into_iter().find(is_there),
+    };
+    let others: Vec<String> = std::iter::once(other).chain(chinese.and_then(load)).chain(built_in).collect();
+    let order = |own: String, latin: Option<String>| match language.starts_with("zh") {
+        true => std::iter::once(own).chain(latin).collect::<Vec<_>>(),
+        false => latin.into_iter().chain([own]).collect(),
+    };
+    let usual = order(usual, latin);
+    let bold = order(bold, latin_bold).into_iter().chain(usual.clone()).chain(others.clone()).collect();
+    fonts.families.insert(strong(), bold);
+    fonts.families.insert(FontFamily::Proportional, usual.into_iter().chain(others).collect());
     fonts
 }
 
@@ -72,32 +80,37 @@ mod tests {
 
     use super::*;
 
-    /// Every letter of every text can be shown, with the fonts of this PC.
+    /// The letters that a font of LoopWin lacks, of the texts of a language.
+    fn missing(font: &'static [u8], file: &'static str) -> String {
+        let mut fonts = FontDefinitions::empty();
+        fonts.font_data.insert("own".into(), Arc::new(FontData::from_static(font)));
+        for family in [FontFamily::Proportional, FontFamily::Monospace] {
+            fonts.families.insert(family, vec!["own".into()]);
+        }
+        let context = Context::default();
+        context.set_fonts(fonts);
+        let mut missing = String::new();
+        let mut output = context.run_ui(RawInput::default(), |ui| {
+            ui.ctx().fonts_mut(|fonts| {
+                let letters = text::read(file).into_values().flat_map(str::chars);
+                missing.extend(letters.filter(|&c| !fonts.has_glyph(&FontId::proportional(14.0), c)));
+            });
+        });
+        output.textures_delta.clear();
+        missing
+    }
+
     #[test]
-    fn shows_all_texts() {
+    fn own_fonts_have_all_letters() {
         for (language, file) in text::LANGUAGES {
-            if !can_show(language) {
-                eprintln!("skipped: this PC has no font for {language}");
-                continue;
-            }
-            eprintln!("{language}: {:?}", chinese(language));
-            let context = Context::default();
-            context.set_fonts(choose(language));
-            let missing = |input: RawInput| {
-                let mut missing = String::new();
-                let mut output = context.run_ui(input, |ui| {
-                    ui.ctx().fonts_mut(|fonts| {
-                        for family in [FontFamily::Proportional, strong()] {
-                            let font = FontId::new(14.0, family);
-                            let texts = text::read(file).into_values().flat_map(str::chars);
-                            missing.extend(texts.filter(|&c| !fonts.has_glyph(&font, c)));
-                        }
-                    });
-                });
-                output.textures_delta.clear();
-                missing
+            let own = match language {
+                "zh-Hans" => SIMPLIFIED,
+                "zh-Hant" => TRADITIONAL,
+                _ => continue,
             };
-            assert_eq!(missing(RawInput::default()), "", "{language}");
+            for (name, bytes) in own {
+                assert_eq!(missing(bytes, file), "", "{name}: run packaging/fonts.py to add these letters");
+            }
         }
     }
 }

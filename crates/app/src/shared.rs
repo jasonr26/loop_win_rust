@@ -90,9 +90,7 @@ pub fn apply_settings(new: Settings) {
 /// Shows every text in the language that a person chose, or else in the one of Windows.
 pub fn use_language(settings: &Settings) {
     static OF_WINDOWS: LazyLock<Vec<String>> = LazyLock::new(crate::win::languages);
-    let wanted = text::pick(&settings.language, &OF_WINDOWS);
-    // English is better than empty boxes
-    text::set_language(if crate::ui::fonts::can_show(wanted) { wanted } else { "en" });
+    text::set_language(text::pick(&settings.language, &OF_WINDOWS));
 }
 
 /// Only one of LoopWin and Windows snaps dragged windows, unless a person wants both.
