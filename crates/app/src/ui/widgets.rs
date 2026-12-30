@@ -9,7 +9,7 @@ use loopwin_core::text::{self, t, tf};
 use super::{DEFAULTS, Page, strong};
 use crate::fluent::{self, Kind, ROUND, boxed, focus_ring};
 use crate::paint::Paint;
-use crate::{hid, icons, win};
+use crate::{hid, icons, tray, win};
 
 /// Text in the bolder letters.
 pub fn bold(text: impl Into<String>) -> RichText {
@@ -158,6 +158,25 @@ pub fn page_button(ui: &mut Ui, page: Page, name: &str, selected: bool) -> bool 
     let color = if selected { ui.visuals().strong_text_color() } else { ui.visuals().text_color() };
     let at = egui::pos2(area.left() + 39.0, area.center().y);
     ui.painter().text(at, egui::Align2::LEFT_CENTER, name, egui::TextStyle::Body.resolve(ui.style()), color);
+    response.clicked()
+}
+
+/// Reminds of an update, below the pages. The icon next to the clock has the same dot.
+pub fn update_button(ui: &mut Ui, text: &str) -> bool {
+    let (area, response) = ui.allocate_exact_size(vec2(ui.available_width(), 34.0), egui::Sense::click());
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+    let hover = ui.ctx().animate_bool(response.id, response.hovered());
+    let c = fluent::colors(ui.visuals().dark_mode);
+    ui.painter().rect_filled(area, ROUND, c.hover.gamma_multiply(hover));
+    ui.painter().rect_stroke(area, ROUND, egui::Stroke::new(1.0, c.edge), egui::StrokeKind::Inside);
+    if response.has_focus() {
+        focus_ring(ui, area);
+    }
+    let [r, g, b] = tray::DOT;
+    ui.painter().circle_filled(egui::pos2(area.left() + 22.0, area.center().y), 4.0, Color32::from_rgb(r, g, b));
+    let at = egui::pos2(area.left() + 39.0, area.center().y);
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    ui.painter().text(at, egui::Align2::LEFT_CENTER, text, font, ui.visuals().text_color());
     response.clicked()
 }
 

@@ -22,8 +22,8 @@ use crate::demo::Demo;
 use crate::fluent::{self, ROUND};
 use crate::guide::{self, Topic};
 use crate::shared::{self, lock};
-use crate::{accent, hid, hooks, startup};
-use widgets::{button, heading, keycaps, page_button, readable_on, warn};
+use crate::{accent, hid, hooks, startup, updates};
+use widgets::{button, heading, keycaps, page_button, readable_on, update_button, warn};
 
 static OPEN: Mutex<Option<egui::Context>> = Mutex::new(None);
 static RECORDED: Mutex<Option<Option<Chord>>> = Mutex::new(None);
@@ -84,7 +84,7 @@ fn run() {
         viewport: egui::ViewportBuilder::default()
             .with_title(t("window.title"))
             .with_inner_size([1000.0, 660.0])
-            .with_min_inner_size([660.0, 420.0])
+            .with_min_inner_size([660.0, 460.0])
             .with_icon(icon),
         event_loop_builder: Some(Box::new(|builder| {
             builder.with_any_thread(true);
@@ -463,6 +463,12 @@ impl App {
                 if page_button(ui, *p, p.name(), page == *p) {
                     page = *p;
                 }
+            }
+        }
+        if let Some(version) = updates::waiting() {
+            ui.add_space(10.0);
+            if update_button(ui, &tf("tray.update", &[("version", &version)])) {
+                page = Page::About;
             }
         }
         self.go_to(page);

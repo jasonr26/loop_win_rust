@@ -14,7 +14,7 @@ use loopwin_core::update::{
     Download, Form, NEWEST, NEWEST_FROM_API, Release, Version, remember_told, told_about, unpack,
 };
 
-use crate::shared::{self, MENU_OPEN, WM_QUIT_APP, lock};
+use crate::shared::{self, MENU_OPEN, WM_QUIT_APP, WM_REFRESH, lock};
 use crate::{net, ui, win};
 
 /// The network may need a moment after Windows starts.
@@ -54,6 +54,8 @@ enum Request {
 }
 
 static STATE: Mutex<State> = Mutex::new(State::Unknown);
+/// The newer version that isn't installed yet. Stays while LoopWin looks again, and after a restart.
+static WAITING: Mutex<Option<Version>> = Mutex::new(None);
 static REQUEST: Mutex<Option<Request>> = Mutex::new(None);
 static REQUESTED: Condvar = Condvar::new();
 
@@ -62,16 +64,29 @@ pub fn state() -> State {
 }
 
 fn set_state(state: State) {
+    match &state {
+        State::Found(release) => set_waiting(Some(release.version)),
+        State::Newest => set_waiting(None),
+        _ => {}
+    }
     *lock(&STATE) = state;
     ui::refresh();
 }
 
 /// The version that is waiting to be installed.
-pub fn newer() -> Option<Version> {
-    match &*lock(&STATE) {
-        State::Found(r) | State::Failed(_, Some(r)) => Some(r.version),
-        _ => None,
+pub fn waiting() -> Option<Version> {
+    *lock(&WAITING)
+}
+
+fn set_waiting(version: Option<Version>) {
+    if std::mem::replace(&mut *lock(&WAITING), version) != version {
+        // The icon next to the clock shows it too
+        shared::post(WM_REFRESH);
     }
+}
+
+fn told_path() -> PathBuf {
+    shared::settings_path().with_file_name("told-about.txt")
 }
 
 pub fn look_now() {
@@ -102,6 +117,10 @@ pub fn start() {
     }
     if std::env::args().any(|a| a == UPDATE_FAILED) {
         shared::notify(tf("update.failed", &[("version", &version)]));
+    }
+    // Known from before, so the reminder doesn't wait for the first look
+    if shared::settings().check_updates {
+        set_waiting(told_about(&told_path()).filter(|told| *told > version));
     }
     std::thread::Builder::new().name("updates".into()).spawn(run).expect("could not start a thread");
 }
@@ -181,7 +200,7 @@ fn read(answer: &[u8]) -> Option<Release> {
 }
 
 fn tell_about(version: Version) {
-    let path = shared::settings_path().with_file_name("told-about.txt");
+    let path = told_path();
     if told_about(&path) != Some(version) {
         let _ = remember_told(&path, version);
         shared::notify_about_update(tf("update.tell", &[("version", &version)]));

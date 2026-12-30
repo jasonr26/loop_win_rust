@@ -277,7 +277,10 @@ impl App {
                     self.on_command(command);
                 }
             }
-            WM_REFRESH => hooks::refresh(),
+            WM_REFRESH => {
+                hooks::refresh();
+                self.tray.update();
+            }
             WM_DRAG_START => {
                 self.is_dragging = true;
                 self.drag_started(lparam as HWND);
