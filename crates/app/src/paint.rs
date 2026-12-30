@@ -489,14 +489,14 @@ pub struct Outline {
     pub color: [u8; 3],
 }
 
-/// A border just inside the edges of a window, and a soft shadow around it.
+/// A border right outside the edges of a window, and a soft shadow around that.
 pub fn outline(canvas: &mut Canvas, o: &Outline) {
     let (half_w, half_h) = (o.rect.w / 2.0, o.rect.h / 2.0);
     let (center_x, center_y) = o.rect.center();
     let radius = o.radius.min(half_w).min(half_h);
     let color = o.color.map(f64::from);
     // Most of it is the inside, where there is nothing to draw
-    let deep = o.border.max(radius) + 1.0;
+    let deep = radius + 1.0;
     let clamp = |v: f64, most: usize| v.clamp(0.0, most as f64) as usize;
     let (left, right) = (clamp(o.rect.x + deep, canvas.width), clamp(o.rect.right() - deep, canvas.width));
     let (top, bottom) = (clamp(o.rect.y + deep, canvas.height), clamp(o.rect.bottom() - deep, canvas.height));
@@ -506,10 +506,13 @@ pub fn outline(canvas: &mut Canvas, o: &Outline) {
         for column in (0..empty.start).chain(empty.end..canvas.width) {
             let x = column as f64 + 0.5 - center_x;
             let distance = rounded_rect(x, y, half_w, half_h, radius);
-            let far = (distance.max(0.0) / o.margin).min(1.0);
+            // Windows blends the pixels at a round corner with what is behind them, so there it reaches a bit further in
+            let is_corner = x.abs() > half_w - radius && y.abs() > half_h - radius;
+            let inner = if is_corner { distance + 0.7 } else { distance };
+            let far = ((distance - o.border).max(0.0) / o.margin).min(1.0);
             let mut p = Pixel::default();
             p.over([0.0; 3], 0.38 * (1.0 - far).powi(2) * (1.0 - coverage(distance)));
-            p.over(color, coverage((distance + o.border / 2.0).abs() - o.border / 2.0));
+            p.over(color, coverage(distance - o.border) * (1.0 - coverage(inner)));
             pixels[column] = p.pack();
         }
     }

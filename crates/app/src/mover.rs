@@ -41,6 +41,8 @@ pub struct Slide {
     pub shared_edge: Option<SharedEdge>,
     /// Of the screen it is stashed on.
     pub scale: f64,
+    /// Where its border may show, if not everywhere.
+    pub limit: Option<Rect>,
 }
 
 /// Where the picture goes that stands in for a window.
@@ -54,14 +56,21 @@ impl Slide {
     /// Shows where the window is, unless it isn't stashed any more.
     fn mark(&self, frame: &Rect, style: mark::Style) {
         if stash::contains(self.window as HWND) {
-            mark::show(self.window, frame, self.shared_edge.as_ref().map(|e| &e.area), style);
+            mark::show(self.window, frame, self.limit.as_ref(), style);
         }
     }
 
     /// Takes a stashed window to where it should be now.
     pub fn to_place(w: &Stashed) -> Self {
         let shared_edge = w.waits_at.map(|_| SharedEdge { hidden: w.hidden, area: w.screen.work_area });
-        Self { window: w.id, to: w.place(), hides: !w.is_out, shared_edge, scale: w.screen.scale }
+        Self {
+            window: w.id,
+            to: w.place(),
+            hides: !w.is_out,
+            shared_edge,
+            scale: w.screen.scale,
+            limit: mark::limit(w),
+        }
     }
 }
 

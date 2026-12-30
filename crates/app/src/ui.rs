@@ -1857,13 +1857,13 @@ fn back_arrow(ui: &mut Ui, name: &str) -> bool {
         focus_ring(ui, area);
     }
     let pen = egui::Stroke::new(1.5, ink.gamma_multiply(0.55 + 0.45 * hover));
-    // Three quarters of a circle against the clock, from the right to the arrowhead at the left
-    let at = |degrees: f32| area.center() + 5.5 * egui::Vec2::angled(degrees.to_radians());
-    let arc = (0..=20).map(|i| at(150.0 - 285.0 * i as f32 / 20.0)).collect();
-    ui.painter().add(egui::Shape::line(arc, pen));
-    let tip = at(-135.0);
-    ui.painter().line_segment([tip, tip + vec2(0.0, -4.5)], pen);
-    ui.painter().line_segment([tip, tip + vec2(4.5, 0.0)], pen);
+    // Most of a circle against the clock, which ends in the corner of the arrowhead at the upper left
+    let at = |degrees: f32| area.center() + 5.6 * egui::Vec2::angled(degrees.to_radians());
+    let corner = area.center() + vec2(-5.6, -2.4);
+    let mut line: Vec<_> = (0..=24).map(|i| at(180.0 - 315.0 * i as f32 / 24.0)).collect();
+    line.push(corner);
+    ui.painter().add(egui::Shape::line(line, pen));
+    ui.painter().add(egui::Shape::line(vec![corner - vec2(0.0, 3.4), corner, corner + vec2(3.4, 0.0)], pen));
     response.on_hover_text(name).clicked()
 }
 

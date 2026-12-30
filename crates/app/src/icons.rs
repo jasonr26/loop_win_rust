@@ -99,8 +99,7 @@ pub fn action(painter: &egui::Painter, area: Rect, action: &Action, ink: Color32
         FocusUp | TopScreen | MoveUp | GrowTop | ShrinkBottom => arrow(0.0),
         FocusRight | RightScreen | NextScreen | MoveRight | GrowRight | ShrinkLeft => arrow(90.0),
         FocusDown | BottomScreen | MoveDown | GrowBottom | ShrinkTop => arrow(180.0),
-        FocusLeft | LeftScreen | PreviousScreen | MoveLeft | GrowLeft | ShrinkRight | Undo | InitialFrame | Unstash
-        | UnstashAll => {
+        FocusLeft | LeftScreen | PreviousScreen | MoveLeft | GrowLeft | ShrinkRight => {
             arrow(270.0);
         }
         Larger | Smaller => {
@@ -117,6 +116,32 @@ pub fn action(painter: &egui::Painter, area: Rect, action: &Action, ink: Color32
             };
             arrow(degrees);
             painter.line_segment([from, to], pen);
+        }
+        Unstash => {
+            // Away from the edge where it was hidden
+            painter.line_segment([inside.left_top(), inside.left_bottom()], pen);
+            arrow(90.0);
+        }
+        UnstashAll => {
+            // From both edges to the middle
+            for side in [-1.0, 1.0] {
+                let at = |x: f32, y: f32| c + vec2(side * x, y);
+                let edge = inside.width() / 2.0;
+                painter.line_segment([at(edge, -inside.height() / 2.0), at(edge, inside.height() / 2.0)], pen);
+                painter.line_segment([at(7.0, 0.0), at(1.6, 0.0)], pen);
+                painter.line_segment([at(1.6, 0.0), at(4.0, -2.4)], pen);
+                painter.line_segment([at(1.6, 0.0), at(4.0, 2.4)], pen);
+            }
+        }
+        Undo | InitialFrame => {
+            // Turns back to the left
+            let turn = |i: i32| c + vec2(1.4, 0.3) + 3.3 * egui::Vec2::angled((-90.0 + 18.0 * i as f32).to_radians());
+            let mut line = vec![c + vec2(-4.2, -3.0)];
+            line.extend((0..=10).map(turn));
+            line.push(c + vec2(-1.6, 3.6));
+            painter.add(egui::Shape::line(line, pen));
+            painter.line_segment([c + vec2(-4.6, -3.0), c + vec2(-2.0, -5.4)], pen);
+            painter.line_segment([c + vec2(-4.6, -3.0), c + vec2(-2.0, -0.6)], pen);
         }
         NoAction | Cycle => {}
         _ => {

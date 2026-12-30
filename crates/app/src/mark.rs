@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
-use loopwin_core::geometry::Rect;
+use loopwin_core::geometry::{Rect, Screen};
 use loopwin_core::session::WindowId;
 use loopwin_core::stash::Stashed;
 use windows_sys::Win32::Foundation::{HWND, POINT, SIZE};
@@ -59,7 +59,7 @@ static MARKS: LazyLock<Mutex<HashMap<WindowId, Mark>>> = LazyLock::new(Mutex::de
 pub fn show(id: WindowId, frame: &Rect, within: Option<&Rect>, style: Style) {
     // Rounded in the same way as the window itself, so that they move together
     let frame = Rect { x: frame.x.round(), y: frame.y.round(), w: frame.w.round(), h: frame.h.round() };
-    let m = style.margin;
+    let m = style.margin + style.border;
     let whole = frame.inset(-m, -m, -m, -m);
     let seen = within.map_or(whole, |area| whole.intersection(area));
     if seen.w < 1.0 || seen.h < 1.0 {
@@ -147,11 +147,18 @@ pub fn send_back(id: WindowId, on_top: bool) {
     }
 }
 
+/// Where the mark of a window may show, if it would reach another screen otherwise.
+pub fn limit(w: &Stashed) -> Option<Rect> {
+    let room = ((MARGIN + shared::settings().stash_border) * w.screen.scale).ceil();
+    let reaches = |r: &Rect, other: &Rect| r.inset(-room, -room, -room, -room).intersects(other);
+    let is_near = |s: Screen| s.id != w.screen.id && (reaches(&w.shown, &s.bounds) || reaches(&w.hidden, &s.bounds));
+    (w.waits_at.is_some() || win::screens().into_iter().any(is_near)).then_some(w.screen.work_area)
+}
+
 /// Brings the mark of a window that rests up to date with the settings and with its place.
 pub fn follow(w: &Stashed) {
-    let within = w.waits_at.map(|_| w.screen.work_area);
     let frame = if w.is_out { win::placement(w.id as HWND).frame } else { w.hidden };
-    show(w.id, &frame, within.as_ref(), Style::of(w.id as HWND, w.screen.scale));
+    show(w.id, &frame, limit(w).as_ref(), Style::of(w.id as HWND, w.screen.scale));
     if w.is_out {
         attach(w.id);
     }
