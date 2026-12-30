@@ -50,8 +50,13 @@ const CAPTIONS = [
   [T.leave - 0.1, T.end - 0.2, 'Move away, and it hides', 'mouse'],
 ];
 
+// The function that is shown, above the captions
+const FUNCTIONS = [[1.0, 7.0, 'Snap'], [T.ctrl - 0.3, T.end - 0.2, 'Stash']];
+
 const WORDS = {
   'zh-Hans': {
+    'Snap': '轻甩分屏',
+    'Stash': '靠边收起',
     'Hold your trigger': '按住触发键',
     'Flick to a side': '轻甩选方向',
     'Let go': '松开',
@@ -80,6 +85,8 @@ const WORDS = {
     'Train home at 16:40.': '16:40 坐火车回家。',
   },
   'zh-Hant': {
+    'Snap': '輕甩分屏',
+    'Stash': '靠邊收起',
     'Hold your trigger': '按住觸發鍵',
     'Flick to a side': '輕甩選方向',
     'Let go': '放開',
@@ -292,6 +299,19 @@ function caption(t) {
   text(words, x + left + 22, y + 52, 25, '#fff', 600);
   c.restore();
 }
+/** The name of the function, in a tab right above the caption. */
+function title(t) {
+  const now = FUNCTIONS.find(([a, b]) => t >= a && t < b);
+  if (!now) return;
+  const [a, b, name] = now, shows = during(t, a, a + .2) * (1 - during(t, b - .2, b));
+  c.save(); c.globalAlpha = shows; c.translate(0, 12 * (1 - shows));
+  c.font = `700 32px ${FONT}`;
+  const w = c.measureText(say(name)).width + 56, x = Math.round((W - w) / 2), y = H - 188;
+  c.save(); c.shadowColor = 'rgba(0,0,30,.45)'; c.shadowBlur = 18; c.shadowOffsetY = 4;
+  box(x, y, w, 60, 18, BLUE, '#fff', 3); c.restore();
+  text(name, x + 28, y + 41, 32, '#fff', 700);
+  c.restore();
+}
 
 function draw(t) {
   const at = pointer(t);
@@ -310,6 +330,7 @@ function draw(t) {
   press(at, t, T.press, T.release);
   arrow(at);
   caption(t);
+  title(t);
 }
 if (!location.hash) requestAnimationFrame(function next(ms) { draw(ms / 1000 % LENGTH); requestAnimationFrame(next); });
 </script>
