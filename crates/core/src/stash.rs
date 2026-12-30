@@ -8,9 +8,10 @@ use std::{fs, io};
 use serde::{Deserialize, Serialize};
 
 use crate::action::Direction::{self, *};
+use crate::frame;
 use crate::geometry::{Rect, Screen};
 use crate::session::{Placement, WindowId};
-use crate::settings;
+use crate::settings::{self, Settings};
 
 /// How long the pointer stays at a strip before the window slides out, in milliseconds.
 const REST: u64 = 80;
@@ -48,6 +49,15 @@ impl Edge {
             StashRight => Some(Edge::Right),
             StashBottom => Some(Edge::Bottom),
             _ => None,
+        }
+    }
+
+    /// What a window becomes that comes back from there.
+    pub fn half(self) -> Direction {
+        match self {
+            Edge::Left => LeftHalf,
+            Edge::Right => RightHalf,
+            Edge::Bottom => Maximize,
         }
     }
 
@@ -224,6 +234,32 @@ impl Stashed {
     /// Where it should be now.
     pub fn place(&self) -> Rect {
         if self.is_out { self.shown } else { self.waits_at.unwrap_or(self.hidden) }
+    }
+
+    /// The half at its edge, or all of the screen, with the usual gaps. If its screen is gone, on the one closest to
+    /// where it was before.
+    pub fn half(&self, fixed_size: bool, settings: &Settings, screens: &[Screen]) -> (Screen, Rect) {
+        let (x, y) = reachable(&self.before.frame, screens).center();
+        let own = screens.iter().find(|s| s.id == self.screen.id);
+        let closest = || screens.iter().find(|s| contains(&s.bounds, (x, y))).or(screens.first());
+        let screen = own.or_else(closest).unwrap_or(&self.screen).clone();
+        let gap = settings.screen_gap * screen.scale;
+        let action = self.edge.half().into();
+        let input = frame::Input {
+            bounds: screen.work_area.inset(gap, gap, gap, gap),
+            window: Some(self.shown),
+            fixed_size,
+            base: None,
+            undo: None,
+            initial: None,
+            unstash: None,
+            others: &[],
+            step: 0.0,
+            gap: settings.window_gap * screen.scale,
+        };
+        let raw = frame::raw(&action, &input).unwrap_or(self.shown);
+        let frame = frame::finish(&action, raw, &input);
+        (screen, frame)
     }
 
     fn strip_contains(&self, at: (f64, f64)) -> bool {
@@ -496,12 +532,26 @@ pub struct Saved {
     pub program: String,
     pub frame: [f64; 4],
     pub maximized: bool,
+    /// Where it goes when it is brought back, if that isn't where it was before.
+    #[serde(default)]
+    pub returns_to: Option<([f64; 4], bool)>,
 }
 
 impl Saved {
+    pub fn new(window: &Stashed, returns_to: Placement) -> Self {
+        let f = returns_to.frame;
+        let elsewhere = returns_to != window.before;
+        Self { returns_to: elsewhere.then_some(([f.x, f.y, f.w, f.h], returns_to.maximized)), ..Self::from(window) }
+    }
+
     pub fn before(&self) -> Placement {
         let [x, y, w, h] = self.frame;
         Placement { frame: Rect::new(x, y, w, h), maximized: self.maximized }
+    }
+
+    pub fn returns_to(&self) -> Placement {
+        let Some(([x, y, w, h], maximized)) = self.returns_to else { return self.before() };
+        Placement { frame: Rect::new(x, y, w, h), maximized }
     }
 }
 
@@ -514,6 +564,7 @@ impl From<&Stashed> for Saved {
             program: w.program.clone(),
             frame: [f.x, f.y, f.w, f.h],
             maximized: w.before.maximized,
+            returns_to: None,
         }
     }
 }

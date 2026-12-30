@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::time::{Duration, Instant};
 
+use loopwin_core::action::Direction::Maximize;
 use loopwin_core::geometry::{Rect, Screen};
 use loopwin_core::session::{Placement, WindowId};
 use loopwin_core::settings::Settings;
@@ -109,8 +110,36 @@ fn rescue(all: bool) {
     for w in File::load(&path()).windows.iter().filter(|w| exists(w)) {
         let window = w.id as HWND;
         if all || is_stranded(&win::usual_frame(window), &screens) {
-            put_back(window, w.before(), &screens);
+            put_back(window, w.returns_to(), &screens);
         }
+    }
+}
+
+/// Where a window goes when it is brought back.
+fn way_back(w: &Stashed, settings: &Settings, screens: &[Screen]) -> Placement {
+    if settings.stash_returns_home {
+        return w.before;
+    }
+    let window = w.id as HWND;
+    let (screen, frame) = w.half(win::has_fixed_size(window), settings, screens);
+    // As the usual action does
+    if w.edge.half() == Maximize && frame == screen.work_area && mover::can_maximize(window) {
+        // It maximizes on the screen where its usual place is
+        let usual = w.before.frame;
+        let is_there = usual.intersection(&screen.work_area).area() * 2.0 > usual.area();
+        let usual = if is_there { usual } else { usual.centered_in(&screen.work_area).push_inside(&screen.work_area) };
+        return Placement { frame: usual, maximized: true };
+    }
+    Placement { frame, maximized: false }
+}
+
+/// Brings a window back that isn't stashed any more.
+fn bring_back(w: &Stashed, settings: &Settings, screens: &[Screen]) {
+    let to = way_back(w, settings, screens);
+    put_back(w.id as HWND, to, screens);
+    if !settings.stash_returns_home {
+        // So it gets its size back when it is dragged away
+        shared::history().add(w.id, w.before, &w.edge.half().into(), to);
     }
 }
 
@@ -136,7 +165,8 @@ pub fn session_ends() {
 pub struct Keeper {
     file: File,
     guard: Option<Child>,
-    strip: f64,
+    /// The settings that places depend on: the width of the strip, both gaps, and where windows come back to.
+    layout: (f64, f64, f64, bool),
     screens: Vec<Screen>,
     /// Other screens than before, which may still be changing.
     new_screens: Option<Vec<Screen>>,
@@ -161,7 +191,7 @@ impl Keeper {
         let mut keeper = Self {
             file,
             guard: None,
-            strip: shared::settings().stash_strip,
+            layout: layout(&shared::settings()),
             screens: Vec::new(),
             new_screens: None,
             looked: Instant::now(),
@@ -177,7 +207,10 @@ impl Keeper {
     }
 
     fn save(&mut self) -> bool {
-        self.file.windows = with_stash(|s| s.windows.iter().map(Saved::from).collect());
+        let windows = with_stash(|s| s.windows.clone());
+        let settings = shared::settings();
+        let screens = if self.screens.is_empty() { win::screens() } else { self.screens.clone() };
+        self.file.windows = windows.iter().map(|w| Saved::new(w, way_back(w, &settings, &screens))).collect();
         let saved = self.file.save(&path());
         cover::keep_only(&self.file.windows.iter().map(|w| w.id).collect::<Vec<_>>());
         crate::ui::refresh();
@@ -219,8 +252,8 @@ impl Keeper {
         let id = window as WindowId;
         self.screens = win::screens();
         self.new_screens = None;
-        self.strip = settings.stash_strip;
-        let new = Stashed::new(id, owner, edge, before, frame, screen.clone(), (&self.screens, self.strip));
+        self.layout = layout(&settings);
+        let new = Stashed::new(id, owner, edge, before, frame, screen.clone(), (&self.screens, settings.stash_strip));
         let slide = Slide::to_place(&new);
         let was_stashed = contains(window);
         let removed = with_stash(|s| s.add(new));
@@ -238,7 +271,7 @@ impl Keeper {
         }
         self.start_guard();
         for w in &removed {
-            put_back(w.id as HWND, w.before, &self.screens);
+            bring_back(w, &settings, &self.screens);
         }
         self.give_focus_away(&[id]);
         mover::slide(vec![slide]);
@@ -266,7 +299,7 @@ impl Keeper {
         mover::settle();
         let screens = win::screens();
         for w in &windows {
-            put_back(w.id as HWND, w.before, &screens);
+            bring_back(w, &shared::settings(), &screens);
         }
         self.save();
     }
@@ -368,21 +401,19 @@ impl Keeper {
                 self.new_screens = Some(screens);
             }
         }
-        if settings.stash_strip != self.strip && self.new_screens.is_none() {
+        if layout(settings) != self.layout && self.new_screens.is_none() {
             self.rearrange(settings);
         }
         self.new_screens.is_some()
     }
 
     fn rearrange(&mut self, settings: &Settings) {
-        self.strip = settings.stash_strip;
+        self.layout = layout(settings);
         let (moved, gone) = with_stash(|s| s.rearrange(&self.screens, settings.stash_strip));
         for w in &gone {
-            put_back(w.id as HWND, w.before, &self.screens);
+            bring_back(w, settings, &self.screens);
         }
-        if !gone.is_empty() {
-            self.save();
-        }
+        self.save();
         slide_to_places(&moved);
     }
 
@@ -409,7 +440,7 @@ impl Keeper {
                     Drift::Gone => {
                         self.forget(window);
                         if !place.maximized && is_stranded(&place.frame, &self.screens) {
-                            put_back(window, w.before, &self.screens);
+                            bring_back(w, settings, &self.screens);
                         }
                     }
                 }
@@ -464,6 +495,10 @@ impl Keeper {
         let next = Some(used_before).filter(is_fine).or_else(|| win::ordinary_windows().into_iter().find(is_fine));
         mover::focus(next.unwrap_or_else(win::desktop));
     }
+}
+
+fn layout(s: &Settings) -> (f64, f64, f64, bool) {
+    (s.stash_strip, s.window_gap, s.screen_gap, s.stash_returns_home)
 }
 
 fn slide_to_places(ids: &[WindowId]) {

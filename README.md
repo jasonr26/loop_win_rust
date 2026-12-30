@@ -84,6 +84,7 @@ working in, and is ready to use without any setup.
 | Z | Undo the last move |
 | A, D or S | [Stash](#stash) at the left, right or bottom edge |
 | W | Bring a stashed window back |
+| Shift + W | Bring all stashed windows back |
 | Right click or Esc | Close the menu and leave the window alone |
 
 ### Snap by dragging
@@ -109,7 +110,11 @@ strip of it still shows. **D** hides it at the right edge, and **S** at the bott
 - Point at that part of the edge to slide the window out. It hides again when you move away.
 - Or hold **Right Ctrl** and press the same key again. That shows the window, and once more hides it.
 - Switch to it with Alt + Tab or the taskbar, and it slides out too. It stays until you switch to another window.
-- Press **W** to put it back where it was. Dragging it away or snapping it takes it out of the stash as well.
+- Press **W** to bring it back as the left or right half of the screen, depending on its edge, or as the full screen from
+  the bottom. Drag it away to get its original size, as with any snapped window. If you want windows to come back to their
+  original size and place, turn that on under **Behavior**.
+- Dragging a stashed window away or snapping it takes it out of the stash as well.
+- Press **Shift** + **W** to bring all stashed windows back at once, from every screen.
 
 You can stash several windows. If there is one at an edge already, hold **Shift** too, as in **Shift** + **A**, to put another
 one there. The key without Shift then shows them one after the other. Each needs a part of the edge that no other covers, or
@@ -118,9 +123,9 @@ else the older one comes back.
 With several screens, a window goes to the edge of the screen it is on, even if another screen is right behind that edge. To
 use the outer edge of all screens instead, turn that on under **Behavior**.
 
-Hidden windows come back when you quit LoopWin, and when their screen is unplugged. While windows are stashed, a second
-LoopWin process waits in the background to bring them back in case the first one crashes. If both were ended, start LoopWin
-again. You can also choose **Bring back stashed windows** in the menu of the icon next to the clock.
+Hidden windows come back in the same way when you quit LoopWin, and when their screen is unplugged. While windows are
+stashed, a second LoopWin process waits in the background to bring them back in case the first one crashes. If both were
+ended, start LoopWin again. You can also choose **Bring back stashed windows** in the menu of the icon next to the clock.
 
 ### Which buttons work
 

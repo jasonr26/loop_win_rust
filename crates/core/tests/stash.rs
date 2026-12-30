@@ -331,11 +331,14 @@ fn older_settings_get_the_new_keys_once() {
     let old = r#"{ "keybinds": [{ "keys": "A", "action": { "direction": "Close" } }] }"#;
     let s = Settings::from_json(old).unwrap();
     let keys: Vec<&str> = s.keybinds.iter().map(|k| k.keys.as_str()).collect();
-    assert_eq!(keys, ["A", "D", "S", "W"]);
+    assert_eq!(keys, ["A", "D", "S", "W", "Shift + W"]);
     assert_eq!(s.keybinds[0].action.direction, Close);
     let mut fewer = s.clone();
     fewer.keybinds.truncate(1);
     assert_eq!(Settings::from_json(&fewer.to_json()).unwrap(), fewer, "removed ones stay away");
+    // One that already does this with another key keeps only that
+    let own = r#"{ "keybinds": [{ "keys": "B", "action": { "direction": "UnstashAll" } }] }"#;
+    assert!(!Settings::from_json(own).unwrap().keybinds.iter().any(|k| k.keys == "Shift + W"));
     assert_eq!(Settings::from_json("{}").unwrap().keybinds, default_keybinds());
 }
 
@@ -388,4 +391,47 @@ fn the_key_is_for_the_window_that_is_there_and_with_shift_for_another() {
     o.stash = one(Edge::Left);
     o.press_keybind(a, false, false, &s, &h);
     assert_eq!(o.again, Some(Again::Show(7)));
+}
+
+#[test]
+fn it_comes_back_as_the_half_at_its_edge() {
+    let screens = [screen(1, 0.0), screen(2, 1600.0)];
+    let s = Settings { screen_gap: 10.0, window_gap: 20.0, ..Settings::default() };
+    let half = |edge, screens: &[Screen]| {
+        let (screen, frame) = stashed(7, edge, HOME).half(false, &s, screens);
+        (screen.id, frame)
+    };
+    assert_eq!(half(Edge::Left, &screens), (1, Rect::new(10.0, 10.0, 780.0, 840.0)));
+    assert_eq!(half(Edge::Right, &screens), (1, Rect::new(810.0, 10.0, 780.0, 840.0)));
+    assert_eq!(half(Edge::Bottom, &screens), (1, Rect::new(10.0, 10.0, 1580.0, 840.0)));
+    assert_eq!(half(Edge::Left, &screens[1..]), (2, Rect::new(1610.0, 10.0, 780.0, 840.0)), "its screen is gone");
+    // One that can't change its size goes to the middle of the half
+    let fixed = stashed(7, Edge::Left, HOME).half(true, &s, &screens).1;
+    assert_eq!((fixed.w, fixed.h, fixed.center()), (HOME.w, HOME.h, (405.0, 430.0)));
+
+    // The key does the same, and the usual actions go on from there
+    let mut h = History::default();
+    let shown = at(Rect { x: 0.0, ..HOME });
+    let mut o = session(shown, Some(at(HOME)), &mut h);
+    o.stash = one(Edge::Left);
+    o.choose(&Unstash.into(), &s, &h);
+    assert_eq!((o.action.as_ref().unwrap().direction, o.frame), (LeftHalf, Some(half(Edge::Left, &screens).1)));
+    assert_eq!(o.window.as_ref().unwrap().before(), at(HOME));
+    o.choose(&Undo.into(), &s, &h);
+    assert_eq!((o.returns_to(&h), o.frame), (Some(at(HOME)), Some(HOME)), "undo still means where it was");
+    let home = Settings { stash_returns_home: true, ..s };
+    o.choose(&Unstash.into(), &home, &h);
+    assert_eq!(o.returns_to(&h), Some(at(HOME)));
+}
+
+#[test]
+fn the_file_knows_where_a_window_returns_to() {
+    let w = stashed(7, Edge::Left, HOME);
+    let half = at(Rect::new(0.0, 0.0, 800.0, 860.0));
+    let saved = Saved::new(&w, half);
+    let read: Saved = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+    assert_eq!((read.returns_to(), read.before()), (half, at(HOME)));
+    // One that an earlier build wrote
+    let old = r#"{"id":7,"process":1,"program":"chat.exe","frame":[300,200,600,400],"maximized":false}"#;
+    assert_eq!(serde_json::from_str::<Saved>(old).unwrap().returns_to(), at(HOME));
 }

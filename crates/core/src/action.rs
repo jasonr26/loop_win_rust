@@ -110,6 +110,7 @@ directions! {
         StashRight = "Stash at the right edge",
         StashBottom = "Stash at the bottom edge",
         Unstash = "Bring back from the stash",
+        UnstashAll = "Bring back all stashed windows",
     ],
     "Other": [
         Undo = "Undo",
@@ -199,7 +200,7 @@ impl Direction {
 
     /// Whether it puts the window somewhere that can be previewed.
     pub fn has_frame(self) -> bool {
-        !(matches!(self, NoAction | Minimize | MinimizeOthers | Close | Cycle)
+        !(matches!(self, NoAction | Minimize | MinimizeOthers | Close | Cycle | UnstashAll)
             || self.switches_screen()
             || self.moves_focus())
     }

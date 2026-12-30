@@ -435,6 +435,15 @@ impl App {
             shared::count(action.direction);
             return;
         }
+        if s.action.as_ref().is_some_and(|a| a.direction == UnstashAll) {
+            let newest = s.stash.windows.last().map(|w| w.id as HWND);
+            self.stash.bring_all_back();
+            if let (None, Some(newest)) = (win::focused_window(), newest) {
+                mover::focus(newest);
+            }
+            shared::count(UnstashAll);
+            return;
+        }
         let (Some(window), Some(action)) = (&s.window, &s.action) else { return };
         if action.direction == NoAction {
             return;
@@ -717,6 +726,7 @@ pub fn look(s: &Session, origin: (i32, i32), scale: f64, settings: &Settings) ->
         None => s.action.as_ref().and_then(|a| angle_of(a, on_screen)),
     };
     let icon = match direction {
+        Some(UnstashAll) => Icon::None,
         _ if s.window.is_none() && s.again.is_none() => Icon::Warning,
         None | Some(NoAction) => Icon::None,
         Some(Minimize | MinimizeOthers) => Icon::Minimize,

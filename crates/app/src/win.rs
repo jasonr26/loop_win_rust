@@ -323,13 +323,16 @@ pub fn ordinary_windows() -> Vec<HWND> {
     list.0
 }
 
-pub fn describe(window: HWND) -> Window {
+pub fn has_fixed_size(window: HWND) -> bool {
     // SAFETY: a stale handle gives zero
-    let style = unsafe { GetWindowLongW(window, GWL_STYLE) } as u32;
+    unsafe { GetWindowLongW(window, GWL_STYLE) as u32 & WS_THICKFRAME == 0 }
+}
+
+pub fn describe(window: HWND) -> Window {
     Window {
         id: window as isize,
         placement: placement(window),
-        fixed_size: style & WS_THICKFRAME == 0,
+        fixed_size: has_fixed_size(window),
         others: ordinary_windows()
             .into_iter()
             .filter(|&w| w != window && !stash::contains(w))

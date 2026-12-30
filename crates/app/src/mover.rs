@@ -559,7 +559,7 @@ fn take_hold(window: HWND) {
     }
 }
 
-fn can_maximize(window: HWND) -> bool {
+pub fn can_maximize(window: HWND) -> bool {
     // SAFETY: a stale handle gives zero
     unsafe { GetWindowLongW(window, GWL_STYLE) as u32 & WS_MAXIMIZEBOX != 0 }
 }

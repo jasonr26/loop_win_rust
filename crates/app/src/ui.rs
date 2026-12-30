@@ -839,7 +839,8 @@ impl App {
             "Tuck a window behind a screen edge, so that only a strip of it shows. Point there to slide it out.",
         );
         card(ui, |ui| {
-            for direction in [Direction::StashLeft, Direction::StashRight, Direction::StashBottom, Direction::Unstash] {
+            let edges = [Direction::StashLeft, Direction::StashRight, Direction::StashBottom];
+            for direction in edges.into_iter().chain([Direction::Unstash, Direction::UnstashAll]) {
                 ui.horizontal(|ui| {
                     icons::action_in(ui, &direction.into());
                     row(ui, direction.label(), |ui| {
@@ -858,7 +859,11 @@ impl App {
             line(ui);
             toggle(ui, "Switch to the window when it slides out", &mut s.stash_focus);
             line(ui);
-            toggle(ui, "With several screens, use the outer edge of all of them", &mut s.stash_outer_edge);
+            toggle(ui, "Use the outer edge of all screens", &mut s.stash_outer_edge);
+            line(ui);
+            toggle(ui, "Bring windows back to their original place", &mut s.stash_returns_home);
+            let text = "Otherwise they become the half on their side, or the full screen from the bottom.";
+            ui.label(RichText::new(text).weak());
             let n = stash::count();
             if n > 0 {
                 line(ui);
@@ -1040,6 +1045,7 @@ impl App {
                     (Direction::StashRight, "Right edge"),
                     (Direction::StashBottom, "Bottom edge"),
                     (Direction::Unstash, "Bring it back"),
+                    (Direction::UnstashAll, "Bring all back"),
                 ] {
                     if let Some(keys) = key_for(direction) {
                         ui.horizontal(|ui| {
@@ -1049,6 +1055,7 @@ impl App {
                     }
                 }
                 ui.label("Point at the strip that is left, and the window slides out. Move away, and it hides again.");
+                ui.label("It comes back as the half on that side, or as the full screen from the bottom.");
                 ui.label(
                     "The same key again shows or hides it too. Hold Shift with the key to stash one more window there.",
                 );

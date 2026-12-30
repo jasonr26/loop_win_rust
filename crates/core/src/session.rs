@@ -65,7 +65,7 @@ impl History {
                 self.0.remove(&id);
             }
             // That is a place to wait, and the window then goes on from where it was
-            StashLeft | StashRight | StashBottom | Unstash => {}
+            StashLeft | StashRight | StashBottom | Unstash | UnstashAll => {}
             Undo => {
                 let Some(r) = self.0.get_mut(&id) else { return };
                 r.actions.pop();
@@ -311,9 +311,19 @@ impl Session {
         }
         // For a stashed window, that was the last thing done to it
         let is_stashed = self.window.as_ref().is_some_and(|w| w.stashed_from.is_some());
+        let comes_back = action.direction == Unstash && !settings.stash_returns_home;
         let action = if action.direction == Undo && is_stashed { &Unstash.into() } else { action };
         if let Some(screen) = self.before_stash.take() {
             self.screen = screen;
+        }
+        let stashed = self.window.as_ref().and_then(|w| self.stash.get(w.id));
+        if let Some(w) = stashed.filter(|_| comes_back) {
+            // Like any other window that is snapped there
+            let half = w.edge.half().into();
+            self.before_stash = Some(std::mem::replace(&mut self.screen, w.screen.clone()));
+            self.resolve(&half, settings, history);
+            self.action = Some(half);
+            return;
         }
         if let Some(edge) = Edge::of(action.direction) {
             // Stays on its own screen, wherever the pointer is

@@ -90,10 +90,14 @@ pub struct Settings {
     pub restore_on_drag: bool,
     /// How much of a stashed window can be seen, at 100% scale.
     pub stash_strip: f64,
+    /// Tells settings that were offered the keys for the stash from older ones.
+    pub has_stash_keys: bool,
     /// Whether a stashed window that slides out is ready to type in.
     pub stash_focus: bool,
     /// Stashes at the outer edge of all screens instead of the edge of the screen a window is on.
     pub stash_outer_edge: bool,
+    /// Brings stashed windows back to where they were, instead of to the half at their edge.
+    pub stash_returns_home: bool,
     pub step_size: f64,
     pub window_gap: f64,
     pub screen_gap: f64,
@@ -165,8 +169,8 @@ pub fn default_keybinds() -> Vec<Keybind> {
 }
 
 /// Under the left hand, in the same shape as the arrow keys.
-fn stash_keybinds() -> [Keybind; 4] {
-    [("A", StashLeft), ("D", StashRight), ("S", StashBottom), ("W", Unstash)]
+fn stash_keybinds() -> [Keybind; 5] {
+    [("A", StashLeft), ("D", StashRight), ("S", StashBottom), ("W", Unstash), ("Shift + W", UnstashAll)]
         .map(|(keys, direction)| Keybind { keys: keys.into(), action: direction.into() })
 }
 
@@ -218,8 +222,10 @@ impl Default for Settings {
             windows_snaps_too: false,
             restore_on_drag: true,
             stash_strip: 20.0,
+            has_stash_keys: true,
             stash_focus: true,
             stash_outer_edge: false,
+            stash_returns_home: false,
             step_size: 20.0,
             window_gap: 0.0,
             screen_gap: 0.0,
@@ -277,10 +283,10 @@ impl Settings {
                 click_trigger click_target click_twice click_keeps_job
                 hold_trigger hold_target hold_twice hold_keeps_job hold_menu_delay_ms button_wait_ms
             ),
-            Part::Keyboard => copy!(shift_reverses_cycles step_size keybinds shortcuts),
+            Part::Keyboard => copy!(shift_reverses_cycles step_size keybinds shortcuts has_stash_keys),
             Part::Behavior => copy!(
                 move_to_pointer_screen focus_after_move restart_cycles animation glide restore_on_drag drag_to_snap
-                windows_snaps_too stash_strip stash_focus stash_outer_edge window_gap screen_gap ignore_fullscreen
+                windows_snaps_too stash_strip stash_focus stash_outer_edge stash_returns_home window_gap screen_gap ignore_fullscreen
                 excluded_apps
             ),
             Part::Colors => copy!(accent_source accent use_gradient gradient glass),
@@ -311,12 +317,12 @@ impl Settings {
                 json["use_gradient"] = true.into();
             }
         }
-        let is_older_than_stash = json.get("keybinds").is_some() && json.get("stash_strip").is_none();
+        let is_older_than_stash = json.get("keybinds").is_some() && json.get("has_stash_keys").is_none();
         let mut s: Settings = serde_json::from_value(json)?;
         s.normalize();
         if is_older_than_stash {
             // The keys that came with it, unless they do something else already
-            let is_free = |new: &Keybind| !s.keybinds.iter().any(|k| k.keys == new.keys);
+            let is_free = |new: &Keybind| !s.keybinds.iter().any(|k| k.keys == new.keys || k.action == new.action);
             let new: Vec<Keybind> = stash_keybinds().into_iter().filter(is_free).collect();
             s.keybinds.extend(new);
         }

@@ -99,7 +99,8 @@ pub fn action(painter: &egui::Painter, area: Rect, action: &Action, ink: Color32
         FocusUp | TopScreen | MoveUp | GrowTop | ShrinkBottom => arrow(0.0),
         FocusRight | RightScreen | NextScreen | MoveRight | GrowRight | ShrinkLeft => arrow(90.0),
         FocusDown | BottomScreen | MoveDown | GrowBottom | ShrinkTop => arrow(180.0),
-        FocusLeft | LeftScreen | PreviousScreen | MoveLeft | GrowLeft | ShrinkRight | Undo | InitialFrame | Unstash => {
+        FocusLeft | LeftScreen | PreviousScreen | MoveLeft | GrowLeft | ShrinkRight | Undo | InitialFrame | Unstash
+        | UnstashAll => {
             arrow(270.0);
         }
         Larger | Smaller => {

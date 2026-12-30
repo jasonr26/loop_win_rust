@@ -469,6 +469,14 @@ mod windows {
         key(VK_RCONTROL, false);
     }
 
+    fn hold_shift_and_press(code: u16) {
+        key(VK_RCONTROL, true);
+        key(VK_SHIFT, true);
+        tap(code);
+        key(VK_SHIFT, false);
+        key(VK_RCONTROL, false);
+    }
+
     fn front() -> HWND {
         // SAFETY: always safe to call
         unsafe { GetForegroundWindow() }
@@ -517,7 +525,7 @@ mod windows {
 
     fn stash(program: &str, window: HWND, other: HWND, [l, t, r, b]: Edges) -> ! {
         const STRIP: i32 = 20;
-        const SETTINGS: &str = r#""hold_trigger": "Right Ctrl""#;
+        const SETTINGS: &str = r#""hold_trigger": "Right Ctrl", "stash_returns_home": true"#;
         let mut c = Checks { failed: 0 };
         let file = std::env::temp_dir().join("loopwin-e2e").join("LoopWin").join("stash.json");
         let _ = std::fs::remove_file(&file);
@@ -576,14 +584,8 @@ mod windows {
         // SAFETY: the window exists
         unsafe { SetWindowPos(other, HWND_TOP, 700, 440, 0, 0, SWP_NOSIZE) };
         wait(200);
-        let (low, press_with_shift) = (edges(other), || {
-            key(VK_RCONTROL, true);
-            key(VK_SHIFT, true);
-            tap(a);
-            key(VK_SHIFT, false);
-            key(VK_RCONTROL, false);
-        });
-        press_with_shift();
+        let low = edges(other);
+        hold_shift_and_press(a);
         let low_left = [l + STRIP - (low[2] - low[0]), low[1], l + STRIP, low[3]];
         c.is_at("with Shift, another one goes to the same edge", other, low_left);
         c.is_at("and the first stays there", window, hidden_left);
@@ -597,6 +599,16 @@ mod windows {
         wait(500);
         hold_and_press(w);
         c.is_at("that one comes back to where it was", other, low);
+        hold_shift_and_press(a);
+        c.is_at("another one can go there again", other, low_left);
+        hold_shift_and_press(w);
+        c.is_at("one key brings all of them back", window, home);
+        c.is_at("the other one too", other, low);
+        // SAFETY: the window exists
+        unsafe { SetForegroundWindow(window) };
+        wait(300);
+        hold_and_press(a);
+        c.is_at("then stashing works as before", window, hidden_left);
         put_home(other);
 
         // SAFETY: the window exists
@@ -702,6 +714,71 @@ mod windows {
         c.is_at("and leaves nothing hidden", next, home);
         let saved = std::fs::read_to_string(&file).unwrap_or_default();
         c.check("nor in the file", saved.contains("\"windows\": []"), format!(": {saved}"));
+
+        // As it is without a change to the settings
+        const DEFAULTS: &str = r#""hold_trigger": "Right Ctrl""#;
+        let half = l + (r - l) / 2;
+        let (left_half, right_half) = ([l, t, half, b], [half, t, r, b]);
+        let use_window = |w: HWND| {
+            // SAFETY: the window exists
+            unsafe { SetForegroundWindow(w) };
+            wait(600);
+        };
+        // SAFETY: the window exists
+        let is_full = |w: HWND| unsafe { IsZoomed(w) } != 0;
+        child = start_with(program, DEFAULTS);
+        use_window(next);
+        hold_and_press(a);
+        wait(500);
+        use_window(next);
+        hold_and_press(w);
+        c.is_at("from the left it comes back as the left half", next, left_half);
+        hold_and_press(b'Z' as u16);
+        c.is_at("undo gives it its old place", next, home);
+        hold_and_press(s);
+        wait(500);
+        use_window(next);
+        hold_and_press(w);
+        wait(500);
+        c.check("from the bottom it comes back maximized", is_full(next), format!(": {:?}", edges(next)));
+        put_home(next);
+        use_window(other);
+        hold_and_press(d);
+        wait(500);
+        use_window(next);
+        hold_and_press(a);
+        wait(500);
+        hold_shift_and_press(w);
+        c.is_at("all at once do the same", next, left_half);
+        c.is_at("each on its side", other, right_half);
+        drag(next, 600, 300);
+        wait(500);
+        drop_at(600, 300);
+        wait(200);
+        c.check("dragging gives the old size back", size(edges(next)) == size(home), format!(": {:?}", edges(next)));
+        put_home(next);
+        put_home(other);
+        let stash_both = || {
+            use_window(other);
+            hold_and_press(d);
+            wait(500);
+            use_window(next);
+            hold_and_press(s);
+            wait(600);
+        };
+        stash_both();
+        c.check("LoopWin quits once more", quit(&mut child), String::new());
+        c.is_at("which brings them back in the same way", other, right_half);
+        c.check("from each edge", is_full(next), format!(": {:?}", edges(next)));
+        put_home(next);
+        put_home(other);
+        child = start_with(program, DEFAULTS);
+        stash_both();
+        let _ = child.kill();
+        let _ = child.wait();
+        c.is_at("and so does a crash", other, right_half);
+        wait(300);
+        c.check("for both", is_full(next), format!(": {:?}", edges(next)));
         c.finish()
     }
 
@@ -742,7 +819,7 @@ mod windows {
         let closest_to = |w: HWND| unsafe { MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) };
         // SAFETY: safe with any value
         let focus = |w: HWND| unsafe { SetForegroundWindow(w) };
-        let settings = r#""hold_trigger": "Right Ctrl""#;
+        let settings = r#""hold_trigger": "Right Ctrl", "stash_returns_home": true"#;
         let mut child = start_with(program, settings);
         put_home(other);
         put_home(window);
@@ -806,6 +883,17 @@ mod windows {
         check_hidden(&mut c, "a window on the other screen stays on that one", other, &[its_strip], screen);
         hold_and_press(d);
         check_hidden(&mut c, "and one can hide on each side", window, &[at_edge, its_strip], own_screen);
+        hold_shift_and_press(w);
+        c.is_at("one key brings back the windows of all screens", window, home);
+        c.is_at("each to its own", other, there);
+        c.check("with no strip left", strips().is_empty(), format!(": {:?}", strips()));
+        focus(other);
+        wait(300);
+        hold_and_press(a);
+        focus(window);
+        wait(300);
+        hold_and_press(d);
+        check_hidden(&mut c, "both can hide again", window, &[at_edge, its_strip], own_screen);
         let _ = child.kill();
         let _ = child.wait();
         c.is_at("a crash brings hidden windows back", window, home);
@@ -817,6 +905,32 @@ mod windows {
         check_hidden(&mut c, "it hides again after a restart", window, &[at_edge], own_screen);
         c.check("LoopWin quits", quit(&mut child), String::new());
         c.is_at("and leaves nothing hidden", window, home);
+
+        child = start_with(program, r#""hold_trigger": "Right Ctrl""#);
+        focus(window);
+        wait(300);
+        hold_and_press(d);
+        wait(600);
+        focus(other);
+        wait(300);
+        hold_and_press(a);
+        check_hidden(&mut c, "both hide without a change to the settings", other, &[at_edge, its_strip], screen);
+        hold_shift_and_press(w);
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let mut area = |screen| {
+            // SAFETY: the pointer outlives the call
+            unsafe { GetMonitorInfoW(screen, &mut info) };
+            info.rcWork
+        };
+        let (first, second) = (area(own_screen), area(screen));
+        let half = |r: RECT| r.left + (r.right - r.left) / 2;
+        c.is_at("they come back as the right half", window, [half(first), first.top, first.right, first.bottom]);
+        let left_half = [second.left, second.top, half(second), second.bottom];
+        c.is_at("and the left half of their own screens", other, left_half);
+        c.check("LoopWin quits then", quit(&mut child), String::new());
+        put_home(window);
+        // SAFETY: the window exists
+        unsafe { SetWindowPos(other, HWND_TOP, width + 200, 150, 500, 400, 0) };
 
         child = start_with(program, &format!("{settings}, \"stash_outer_edge\": true"));
         focus(other);
