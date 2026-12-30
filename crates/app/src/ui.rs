@@ -850,12 +850,15 @@ impl App {
                     });
                 });
             }
-            let text = "Open the menu, then press the key. You can change the keys on the Keyboard page.";
+            let text = "Open the menu, then press the key. The same key again shows or hides the window that is stashed \
+                        there. Hold Shift with it to stash one more. You can change the keys on the Keyboard page.";
             ui.label(RichText::new(text).weak());
             line(ui);
             slider(ui, "Width of the strip", &mut s.stash_strip, DEFAULTS.stash_strip, 1.0..=60.0, " px");
             line(ui);
             toggle(ui, "Switch to the window when it slides out", &mut s.stash_focus);
+            line(ui);
+            toggle(ui, "With several screens, use the outer edge of all of them", &mut s.stash_outer_edge);
             let n = stash::count();
             if n > 0 {
                 line(ui);
@@ -1046,6 +1049,9 @@ impl App {
                     }
                 }
                 ui.label("Point at the strip that is left, and the window slides out. Move away, and it hides again.");
+                ui.label(
+                    "The same key again shows or hides it too. Hold Shift with the key to stash one more window there.",
+                );
             });
         });
 

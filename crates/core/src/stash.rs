@@ -14,6 +14,8 @@ use crate::settings;
 
 /// How long the pointer stays at a strip before the window slides out, in milliseconds.
 const REST: u64 = 80;
+/// The same where the pointer may only be on its way to the next screen.
+const REST_BETWEEN_SCREENS: u64 = 250;
 /// How long it is away before the window hides again.
 const LEAVE: u64 = 150;
 /// How far the pointer may stray from a window that is out, at 100% scale.
@@ -24,6 +26,8 @@ const MOST_SHOWN: f64 = 0.2;
 const FREE_PART: f64 = 100.0;
 /// A window that shows less than this is as good as lost, at 100% scale.
 const REACHABLE: f64 = 80.0;
+/// How far a window that is out of sight stays away from the screens, so that its shadow can't be seen either.
+const FAR: f64 = 60.0;
 /// How often a window that comes out of its hiding place by itself is put back.
 const PATIENCE: u32 = 3;
 /// Checks in a row that find a window somewhere else before that counts.
@@ -81,8 +85,8 @@ impl Edge {
         gap.abs() <= 2.0
     }
 
-    /// The screen to hide a window at. Behind an edge with another screen next to it, the window would show there.
-    pub fn screen(self, window: &Rect, current: &Screen, screens: &[Screen]) -> Screen {
+    /// The outermost screen on this side, unless the current one has no other behind its edge.
+    pub fn outer_screen(self, window: &Rect, current: &Screen, screens: &[Screen]) -> Screen {
         let is_free = |s: &Screen| {
             let shown = self.shown(window, &s.work_area);
             is_out_of_sight(&self.hidden(&shown, &s.work_area, 1.0), s, screens)
@@ -103,6 +107,34 @@ impl Edge {
 
 fn is_out_of_sight(hidden: &Rect, own: &Screen, screens: &[Screen]) -> bool {
     !screens.iter().any(|s| s.id != own.id && s.bounds.intersects(hidden))
+}
+
+/// Where a window waits that would show on the next screen if it was behind the edge: in sight of none.
+fn waiting_place(shown: &Rect, own: &Screen, screens: &[Screen]) -> Rect {
+    let far = (FAR * own.scale).round();
+    let b = own.bounds;
+    let highest = screens.iter().map(|s| s.bounds.y).fold(b.y, f64::min);
+    let lowest = screens.iter().map(|s| s.bounds.bottom()).fold(b.bottom(), f64::max);
+    let middle = shown.centered_in(&b);
+    let (x, y) = (middle.x.round(), middle.y.round());
+    let above = |top: f64| Rect { x, y: top - far - shown.h, ..*shown };
+    let below = |bottom: f64| Rect { x, y: bottom + far, ..*shown };
+    let left = Rect { x: b.x - far - shown.w, y, ..*shown };
+    let right = Rect { x: b.right() + far, y, ..*shown };
+    let places = [above(b.y), below(b.bottom()), left, right, above(highest), below(lowest)];
+    let mut free = places.iter().filter(|p| screens.iter().all(|s| distance(p, &s.bounds) >= far));
+    // Windows counts it to the closest screen. On one with another scale, the app would change its size.
+    let is_closest = |p: &&Rect| {
+        let own_distance = distance(p, &b);
+        screens.iter().all(|s| s.id == own.id || distance(p, &s.bounds) > own_distance)
+    };
+    *free.clone().find(is_closest).or_else(|| free.next()).unwrap_or(&places[4])
+}
+
+fn distance(a: &Rect, b: &Rect) -> f64 {
+    let x = (b.x - a.right()).max(a.x - b.right()).max(0.0);
+    let y = (b.y - a.bottom()).max(a.y - b.bottom()).max(0.0);
+    x.hypot(y)
 }
 
 /// Whether too little of a window can be seen to take hold of it.
@@ -141,7 +173,10 @@ pub struct Stashed {
     /// Where it goes when it is brought back.
     pub before: Placement,
     pub shown: Rect,
+    /// Where it seems to be while only a strip of it can be seen.
     pub hidden: Rect,
+    /// Where it really is then, if another screen is right behind the edge. LoopWin draws the strip itself.
+    pub waits_at: Option<Rect>,
     pub is_out: bool,
     /// Whether it came out because it was switched to, so the pointer may be anywhere.
     summoned: bool,
@@ -158,7 +193,7 @@ impl Stashed {
         before: Placement,
         from: &Rect,
         screen: Screen,
-        strip: f64,
+        (screens, strip): (&[Screen], f64),
     ) -> Self {
         let mut s = Self {
             id,
@@ -168,6 +203,7 @@ impl Stashed {
             before,
             shown: edge.shown(from, &screen.work_area),
             hidden: Rect::default(),
+            waits_at: None,
             screen,
             is_out: false,
             summoned: false,
@@ -175,17 +211,19 @@ impl Stashed {
             misplaced: 0,
             put_back: 0,
         };
-        s.hide_behind(strip);
+        s.hide_behind(screens, strip);
         s
     }
 
-    fn hide_behind(&mut self, strip: f64) {
+    fn hide_behind(&mut self, screens: &[Screen], strip: f64) {
         self.hidden = self.edge.hidden(&self.shown, &self.screen.work_area, strip * self.screen.scale);
+        self.waits_at = (!is_out_of_sight(&self.hidden, &self.screen, screens))
+            .then(|| waiting_place(&self.shown, &self.screen, screens));
     }
 
     /// Where it should be now.
     pub fn place(&self) -> Rect {
-        if self.is_out { self.shown } else { self.hidden }
+        if self.is_out { self.shown } else { self.waits_at.unwrap_or(self.hidden) }
     }
 
     fn strip_contains(&self, at: (f64, f64)) -> bool {
@@ -242,11 +280,20 @@ pub enum Drift {
     Gone,
 }
 
-#[derive(Debug, Default)]
+/// What the same key again does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Again {
+    Show(WindowId),
+    Hide(WindowId),
+}
+
+#[derive(Clone, Debug, Default)]
 pub struct Stash {
     pub windows: Vec<Stashed>,
     /// The strip under the pointer, and since when.
     resting: Option<(WindowId, u64)>,
+    /// Hidden with a key while the pointer was at its strip, which therefore doesn't count until it has left.
+    dismissed: Option<WindowId>,
 }
 
 impl Stash {
@@ -274,11 +321,40 @@ impl Stash {
         go
     }
 
+    /// What to do with the windows that are already at an edge, and where the one is that this is about. Shows the newest,
+    /// then each older one, and then hides the last.
+    pub fn again(&self, edge: Edge, screen: &Screen) -> Option<(Again, Rect)> {
+        let mut there = self.windows.iter().rev().filter(|w| w.edge == edge && w.screen.id == screen.id);
+        let newest = there.clone().next()?;
+        Some(match there.find(|w| w.is_out) {
+            None => (Again::Show(newest.id), newest.shown),
+            Some(out) => there.next().map_or((Again::Hide(out.id), out.shown), |w| (Again::Show(w.id), w.shown)),
+        })
+    }
+
+    /// Returns what that changes.
+    pub fn show_or_hide(&mut self, again: Again) -> Vec<Step> {
+        match again {
+            Again::Show(id) => self.focused(id),
+            Again::Hide(id) => {
+                let Some(w) = self.get_mut(id).filter(|w| w.is_out) else { return Vec::new() };
+                w.is_out = false;
+                self.dismissed = Some(id);
+                vec![Step { id, out: false }]
+            }
+        }
+    }
+
     /// Which windows slide out or back now. Assumes that they do.
     pub fn decide(&mut self, around: &Around) -> Vec<Step> {
         let mut steps = Vec::new();
         let is_here = |w: &Stashed| w.misplaced == 0 && !around.away.contains(&w.id);
 
+        let is_left = |id| !self.get(id).is_some_and(|w| w.strip_contains(around.pointer));
+        if self.dismissed.is_some_and(is_left) {
+            self.dismissed = None;
+        }
+        let dismissed = self.dismissed;
         let over_one = self.windows.iter().any(|w| w.is_out && is_here(w) && contains(&w.shown, around.pointer));
         let length = |w: &Stashed| {
             let (start, end) = w.edge.along(&w.shown);
@@ -288,7 +364,7 @@ impl Stash {
             .windows
             .iter()
             .rev()
-            .filter(|w| !w.is_out && is_here(w) && w.strip_contains(around.pointer))
+            .filter(|w| !w.is_out && is_here(w) && w.strip_contains(around.pointer) && dismissed != Some(w.id))
             .min_by(|a, b| length(a).total_cmp(&length(b)))
             .map(|w| w.id)
             .filter(|_| !over_one && !around.quiet);
@@ -296,7 +372,11 @@ impl Stash {
             (Some((id, since)), Some(now)) if id == now => Some((id, since)),
             (_, now) => now.map(|id| (id, around.now)),
         };
-        let comes_out = self.resting.filter(|(_, since)| around.now - since >= REST).map(|(id, _)| id);
+        let rest = |id| match self.get(id) {
+            Some(w) if w.waits_at.is_some() => REST_BETWEEN_SCREENS,
+            _ => REST,
+        };
+        let comes_out = self.resting.filter(|&(id, since)| around.now - since >= rest(id)).map(|(id, _)| id);
 
         for w in self.windows.iter_mut().filter(|w| w.is_out && is_here(w)) {
             let near = {
@@ -370,8 +450,13 @@ impl Stash {
         }
         // It has another size, or it was moved along the edge
         w.misplaced = 0;
-        w.shown = w.edge.shown(&now.frame, &w.screen.work_area);
-        w.hide_behind(strip);
+        let frame = match w.waits_at {
+            // That place says nothing about the one at the edge
+            Some(_) if !w.is_out => Rect { w: now.frame.w, h: now.frame.h, ..w.shown },
+            _ => now.frame,
+        };
+        w.shown = w.edge.shown(&frame, &w.screen.work_area);
+        w.hide_behind(screens, strip);
         if now.frame.is_close_to(&w.place(), 2.0) {
             return Drift::None;
         }
@@ -380,26 +465,26 @@ impl Stash {
     }
 
     /// Fits everything to other screens or another strip. Returns windows to move to their places, and those that can't
-    /// stay because their edge isn't there any more.
+    /// stay because their screen isn't there any more.
     pub fn rearrange(&mut self, screens: &[Screen], strip: f64) -> (Vec<WindowId>, Vec<Stashed>) {
         let mut moved = Vec::new();
-        let (stay, go) = std::mem::take(&mut self.windows).into_iter().partition(|w| {
-            let Some(s) = screens.iter().find(|s| s.id == w.screen.id) else { return false };
-            let shown = w.edge.shown(&w.shown, &s.work_area);
-            is_out_of_sight(&w.edge.hidden(&shown, &s.work_area, 1.0), s, screens)
-        });
-        self.windows = stay;
-        for w in &mut self.windows {
-            let s = screens.iter().find(|s| s.id == w.screen.id).expect("only those with a screen stayed");
-            let place = w.place();
+        let mut gone = Vec::new();
+        for mut w in std::mem::take(&mut self.windows) {
+            let Some(s) = screens.iter().find(|s| s.id == w.screen.id) else {
+                gone.push(w);
+                continue;
+            };
+            let places = |w: &Stashed| (w.place(), w.hidden);
+            let old = places(&w);
             w.screen = s.clone();
             w.shown = w.edge.shown(&w.shown, &s.work_area);
-            w.hide_behind(strip);
-            if w.place() != place {
+            w.hide_behind(screens, strip);
+            if places(&w) != old {
                 moved.push(w.id);
             }
+            self.windows.push(w);
         }
-        (moved, go)
+        (moved, gone)
     }
 }
 

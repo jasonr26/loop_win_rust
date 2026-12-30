@@ -1,11 +1,13 @@
 //! Drives the finished program with simulated input and checks where a real window ends up.
 //!
-//! Usage: `loopwin-e2e path\to\loopwin.exe [buttons|stash|show menu|show hold]`. Takes over the mouse and keyboard for a few seconds.
+//! Usage: `loopwin-e2e path\to\loopwin.exe [buttons|stash|screens|show menu|show hold]`. Takes over the mouse and keyboard for a few seconds.
 //! It uses its own settings, so yours are left alone, but quit LoopWin first.
 //!
 //! `buttons` tests triggers that keep their normal job, double clicks and shortcuts without the menu.
 //!
 //! `stash` tests tucking windows behind the screen edges, and that all of them come back.
+//!
+//! `screens` tests the same at the edge between two screens. It needs a second one right beside the main one.
 //!
 //! `loopwin-e2e update ...` tests updating instead, see `update.rs`.
 
@@ -563,6 +565,40 @@ mod windows {
         unsafe { SetForegroundWindow(other) };
         c.is_at("until another window is used", window, hidden_left);
 
+        hold_and_press(a);
+        c.is_at("the same key again shows it", window, shown_left);
+        c.check("ready to use too", front() == window, String::new());
+        move_to(away_x, away_y);
+        c.is_at("wherever the pointer is", window, shown_left);
+        hold_and_press(a);
+        c.is_at("and once more hides it", window, hidden_left);
+        c.is_at("without a change to the other window", other, home);
+        // SAFETY: the window exists
+        unsafe { SetWindowPos(other, HWND_TOP, 700, 440, 0, 0, SWP_NOSIZE) };
+        wait(200);
+        let (low, press_with_shift) = (edges(other), || {
+            key(VK_RCONTROL, true);
+            key(VK_SHIFT, true);
+            tap(a);
+            key(VK_SHIFT, false);
+            key(VK_RCONTROL, false);
+        });
+        press_with_shift();
+        let low_left = [l + STRIP - (low[2] - low[0]), low[1], l + STRIP, low[3]];
+        c.is_at("with Shift, another one goes to the same edge", other, low_left);
+        c.is_at("and the first stays there", window, hidden_left);
+        hold_and_press(a);
+        c.is_at("the key shows the newest", other, [l, low[1], l + low[2] - low[0], low[3]]);
+        hold_and_press(a);
+        c.is_at("then the older one", window, shown_left);
+        c.is_at("instead of it", other, low_left);
+        // SAFETY: the window exists
+        unsafe { SetForegroundWindow(other) };
+        wait(500);
+        hold_and_press(w);
+        c.is_at("that one comes back to where it was", other, low);
+        put_home(other);
+
         // SAFETY: the window exists
         unsafe { SetForegroundWindow(window) };
         wait(500);
@@ -669,6 +705,135 @@ mod windows {
         c.finish()
     }
 
+    /// The strips that LoopWin draws itself, from left to right.
+    fn strips() -> Vec<Edges> {
+        let class = wide("LoopWinCover");
+        let mut window = std::ptr::null_mut();
+        let mut strips = Vec::new();
+        loop {
+            // SAFETY: the string outlives the call, and a null window means the first one
+            window = unsafe { FindWindowExW(std::ptr::null_mut(), window, class.as_ptr(), std::ptr::null()) };
+            if window.is_null() {
+                strips.sort();
+                return strips;
+            }
+            // SAFETY: safe with any value
+            if unsafe { IsWindowVisible(window) } != 0 {
+                strips.push(edges(window));
+            }
+        }
+    }
+
+    /// The other screen has to be right beside the main one, at the same height.
+    fn screens(program: &str, window: HWND, other: HWND) -> ! {
+        const STRIP: i32 = 20;
+        let mut c = Checks { failed: 0 };
+        // SAFETY: always safe to call
+        let (width, left, all) = unsafe {
+            (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_CXVIRTUALSCREEN))
+        };
+        if left != 0 || all <= width {
+            println!("skipped: this needs a second screen on the right of the main one, not {left}, {width} of {all}");
+            std::process::exit(0);
+        }
+        // SAFETY: always safe to call
+        let screen_of = |w: HWND| unsafe { MonitorFromWindow(w, MONITOR_DEFAULTTONULL) };
+        // SAFETY: always safe to call
+        let closest_to = |w: HWND| unsafe { MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST) };
+        // SAFETY: safe with any value
+        let focus = |w: HWND| unsafe { SetForegroundWindow(w) };
+        let settings = r#""hold_trigger": "Right Ctrl""#;
+        let mut child = start_with(program, settings);
+        put_home(other);
+        put_home(window);
+        let (a, d, w) = (b'A' as u16, b'D' as u16, b'W' as u16);
+        let home = edges(window);
+        let (own_width, _) = size(home);
+        let middle = (home[1] + home[3]) / 2;
+        let own_screen = closest_to(window);
+        let at_edge = [width - STRIP, home[1], width, home[3]];
+        let shown = [width - own_width, home[1], width, home[3]];
+        let check_hidden = |c: &mut Checks, name: &str, window: HWND, expected: &[Edges], screen| {
+            wait(700);
+            let (now, strips) = (edges(window), strips());
+            let hidden = screen_of(window).is_null() && closest_to(window) == screen;
+            c.check(name, hidden && strips == expected, format!(": {now:?}, strips {strips:?}"));
+        };
+
+        move_to(700, 60);
+        hold_and_press(d);
+        check_hidden(&mut c, "a window hides at the edge between two screens", window, &[at_edge], own_screen);
+        c.check("the window used before gets the keyboard", front() == other, String::new());
+        move_to(width + 5, middle);
+        check_hidden(&mut c, "the other side of the edge does nothing", window, &[at_edge], own_screen);
+        move_to(width - 5, middle);
+        c.is_at("pointing at the strip slides it out", window, shown);
+        c.check("without a strip", strips().is_empty(), format!(": {:?}", strips()));
+        c.check("ready to use", front() == window, String::new());
+        move_to(width + 300, middle);
+        check_hidden(&mut c, "going to the other screen hides it", window, &[at_edge], own_screen);
+        focus(window);
+        c.is_at("switching to it slides it out", window, shown);
+        focus(other);
+        check_hidden(&mut c, "and to another one hides it", window, &[at_edge], own_screen);
+        // SAFETY: the window exists
+        unsafe { ShowWindow(window, SW_SHOWMINNOACTIVE) };
+        wait(500);
+        c.check("a minimized window has no strip", strips().is_empty(), format!(": {:?}", strips()));
+        // SAFETY: the window exists
+        unsafe { ShowWindow(window, SW_SHOWNOACTIVATE) };
+        focus(other);
+        check_hidden(&mut c, "it is there again afterwards", window, &[at_edge], own_screen);
+        hold_and_press(d);
+        c.is_at("the same key again shows it", window, shown);
+        hold_and_press(d);
+        check_hidden(&mut c, "and hides it", window, &[at_edge], own_screen);
+        focus(window);
+        wait(700);
+        hold_and_press(w);
+        c.is_at("a key brings it back to where it was", window, home);
+        c.check("and nothing stays at the edge", strips().is_empty(), format!(": {:?}", strips()));
+
+        // The same from the other screen
+        // SAFETY: the window exists
+        unsafe { SetWindowPos(other, HWND_TOP, width + 200, 150, 500, 400, 0) };
+        focus(other);
+        wait(200);
+        let (there, screen) = (edges(other), closest_to(other));
+        move_to(width + 900, 60);
+        hold_and_press(a);
+        let its_strip = [width, there[1], width + STRIP, there[3]];
+        check_hidden(&mut c, "a window on the other screen stays on that one", other, &[its_strip], screen);
+        hold_and_press(d);
+        check_hidden(&mut c, "and one can hide on each side", window, &[at_edge, its_strip], own_screen);
+        let _ = child.kill();
+        let _ = child.wait();
+        c.is_at("a crash brings hidden windows back", window, home);
+        c.is_at("all of them", other, there);
+
+        child = start_with(program, settings);
+        focus(window);
+        hold_and_press(d);
+        check_hidden(&mut c, "it hides again after a restart", window, &[at_edge], own_screen);
+        c.check("LoopWin quits", quit(&mut child), String::new());
+        c.is_at("and leaves nothing hidden", window, home);
+
+        child = start_with(program, &format!("{settings}, \"stash_outer_edge\": true"));
+        focus(other);
+        hold_and_press(a);
+        let height = there[3] - there[1];
+        let outer = [STRIP - (there[2] - there[0]), there[1], STRIP, there[1] + height];
+        c.is_at("with the switch on, it goes to the outer edge of all screens", other, outer);
+        c.check("where it needs no other strip", strips().is_empty(), format!(": {:?}", strips()));
+        focus(window);
+        hold_and_press(d);
+        c.is_at("on both sides", window, [all - STRIP, home[1], all - STRIP + own_width, home[3]]);
+        c.check("LoopWin quits again", quit(&mut child), String::new());
+        c.is_at("and they come back", window, home);
+        c.is_at("both", other, there);
+        c.finish()
+    }
+
     pub fn main() {
         let arguments: Vec<String> = std::env::args().skip(1).collect();
         // SAFETY: always safe to call
@@ -686,6 +851,9 @@ mod windows {
         }
         if arguments.get(1).is_some_and(|a| a == "stash") {
             stash(&arguments[0], window, other, [l, t, r, b]);
+        }
+        if arguments.get(1).is_some_and(|a| a == "screens") {
+            screens(&arguments[0], window, other);
         }
         let mut program = start(&arguments[0], true);
 

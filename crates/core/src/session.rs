@@ -6,7 +6,7 @@ use crate::action::{Action, Direction, Direction::*};
 use crate::frame;
 use crate::geometry::{Rect, Screen};
 use crate::settings::Settings;
-use crate::stash::Edge;
+use crate::stash::{Again, Edge, Stash};
 
 /// Identifies a window. Holds a Windows `HWND`.
 pub type WindowId = isize;
@@ -155,6 +155,14 @@ pub struct Session {
     /// Where the window would go. `None` when the action doesn't move it.
     pub frame: Option<Rect>,
     screens: Vec<Screen>,
+    /// The screen that other actions go on with, while the chosen one stashes the window.
+    before_stash: Option<Screen>,
+    /// What is stashed already and can be shown now.
+    pub stash: Stash,
+    /// Set if the chosen action shows or hides a stashed window, instead of doing something with `window`.
+    pub again: Option<Again>,
+    /// Whether to stash the window even if there is one at that edge.
+    adds: bool,
     source: Option<Source>,
     slot: Option<usize>,
     cycle: Vec<Action>,
@@ -173,6 +181,10 @@ impl Session {
             action: None,
             frame: None,
             screens,
+            before_stash: None,
+            stash: Stash::default(),
+            again: None,
+            adds: false,
             source: None,
             slot: None,
             cycle: Vec::new(),
@@ -214,6 +226,7 @@ impl Session {
                 self.cycle.clear();
                 self.action = None;
                 self.frame = None;
+                self.again = None;
                 self.base = None;
             }
         }
@@ -256,6 +269,7 @@ impl Session {
 
     fn enter(&mut self, action: &Action, reverse: bool, settings: &Settings, history: &History) {
         self.cycle.clear();
+        self.adds = reverse;
         if action.direction != Cycle {
             let direction = if reverse { action.direction.opposite() } else { None };
             self.apply(&direction.map_or_else(|| action.clone(), Action::from), settings, history);
@@ -290,6 +304,7 @@ impl Session {
     }
 
     fn apply(&mut self, action: &Action, settings: &Settings, history: &History) {
+        self.again = None;
         if action.direction.switches_screen() {
             self.switch_screen(action, settings, history);
             return;
@@ -297,8 +312,27 @@ impl Session {
         // For a stashed window, that was the last thing done to it
         let is_stashed = self.window.as_ref().is_some_and(|w| w.stashed_from.is_some());
         let action = if action.direction == Undo && is_stashed { &Unstash.into() } else { action };
-        if let (Some(edge), Some(w)) = (Edge::of(action.direction), &self.window) {
-            self.screen = edge.screen(&w.placement.frame, &self.screen, &self.screens);
+        if let Some(screen) = self.before_stash.take() {
+            self.screen = screen;
+        }
+        if let Some(edge) = Edge::of(action.direction) {
+            // Stays on its own screen, wherever the pointer is
+            let window = self.window.as_ref().map(|w| w.placement.frame);
+            let shown = |s: &Screen| window.map_or(0.0, |w| s.bounds.intersection(&w).area());
+            let own = self.screens.iter().filter(|s| shown(s) > 0.0).max_by(|a, b| shown(a).total_cmp(&shown(b)));
+            let own = own.unwrap_or(&self.screen);
+            let screen = match settings.stash_outer_edge {
+                true => edge.outer_screen(&window.unwrap_or(own.work_area), own, &self.screens),
+                false => own.clone(),
+            };
+            let there = self.stash.again(edge, &screen).filter(|_| !self.adds);
+            self.before_stash = Some(std::mem::replace(&mut self.screen, screen));
+            if let Some((again, shown)) = there {
+                self.again = Some(again);
+                self.frame = Some(shown);
+                self.action = Some(action.clone());
+                return;
+            }
         }
         self.resolve(action, settings, history);
         self.action = Some(action.clone());

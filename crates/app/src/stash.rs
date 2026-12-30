@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use loopwin_core::geometry::{Rect, Screen};
 use loopwin_core::session::{Placement, WindowId};
 use loopwin_core::settings::Settings;
-use loopwin_core::stash::{Around, Drift, Edge, File, Saved, Stash, Stashed, Step, is_stranded, reachable};
+use loopwin_core::stash::{Again, Around, Drift, Edge, File, Saved, Stash, Stashed, Step, is_stranded, reachable};
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::SystemInformation::GetTickCount64;
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
@@ -21,6 +21,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     GA_ROOT, GW_OWNER, GetAncestor, GetWindow, IsHungAppWindow, IsWindow,
 };
 
+use crate::cover;
 use crate::mover::{self, Slide};
 use crate::shared::{self, lock};
 use crate::win;
@@ -66,6 +67,13 @@ fn owner_of(part: HWND) -> HWND {
         window = unsafe { GetWindow(window, GW_OWNER) };
     }
     whole
+}
+
+/// The windows that a key can show now. Leaves out those that are minimized or on another virtual desktop.
+pub fn within_reach() -> Stash {
+    let mut stash = with_stash(|s| s.clone());
+    stash.windows.retain(|w| win::is_ordinary(w.id as HWND));
+    stash
 }
 
 pub fn count() -> usize {
@@ -171,6 +179,7 @@ impl Keeper {
     fn save(&mut self) -> bool {
         self.file.windows = with_stash(|s| s.windows.iter().map(Saved::from).collect());
         let saved = self.file.save(&path());
+        cover::keep_only(&self.file.windows.iter().map(|w| w.id).collect::<Vec<_>>());
         crate::ui::refresh();
         saved.is_ok()
     }
@@ -208,8 +217,11 @@ impl Keeper {
         let settings = shared::settings();
         let owner = (win::process_of(window), program);
         let id = window as WindowId;
-        let new = Stashed::new(id, owner, edge, before, frame, screen.clone(), settings.stash_strip);
-        let hidden = new.hidden;
+        self.screens = win::screens();
+        self.new_screens = None;
+        self.strip = settings.stash_strip;
+        let new = Stashed::new(id, owner, edge, before, frame, screen.clone(), (&self.screens, self.strip));
+        let slide = Slide::to_place(&new);
         let was_stashed = contains(window);
         let removed = with_stash(|s| s.add(new));
         if !self.save() {
@@ -225,15 +237,18 @@ impl Keeper {
             return false;
         }
         self.start_guard();
-        self.strip = settings.stash_strip;
-        self.screens = win::screens();
-        self.new_screens = None;
         for w in &removed {
             put_back(w.id as HWND, w.before, &self.screens);
         }
         self.give_focus_away(&[id]);
-        mover::slide(vec![Slide { window: id, to: hidden, hides: true }]);
+        mover::slide(vec![slide]);
         true
+    }
+
+    /// Slides a stashed window out or back because of a key.
+    pub fn show_or_hide(&mut self, again: Again) {
+        let steps = with_stash(|s| s.show_or_hide(again));
+        self.carry_out(&steps, true);
     }
 
     /// No longer looks after a window, and leaves it where it is.
@@ -330,6 +345,7 @@ impl Keeper {
             return;
         }
         let away = self.check_places(&settings);
+        cover::hide_only(&away);
         let around = self.around(away);
         let steps = with_stash(|s| s.decide(&around));
         self.carry_out(&steps, settings.stash_focus);
@@ -423,7 +439,7 @@ impl Keeper {
         }
         let hiding: Vec<WindowId> = steps.iter().filter(|s| !s.out).map(|s| s.id).collect();
         let slides = with_stash(|s| {
-            let slide = |step: &Step| Some(Slide { window: step.id, to: s.get(step.id)?.place(), hides: !step.out });
+            let slide = |step: &Step| s.get(step.id).map(Slide::to_place);
             steps.iter().filter_map(slide).collect()
         });
         match steps.iter().find(|s| s.out) {
@@ -452,7 +468,7 @@ impl Keeper {
 
 fn slide_to_places(ids: &[WindowId]) {
     let slides: Vec<Slide> = with_stash(|s| {
-        let slide = |&id: &WindowId| s.get(id).map(|w| Slide { window: id, to: w.place(), hides: !w.is_out });
+        let slide = |&id: &WindowId| s.get(id).map(Slide::to_place);
         ids.iter().filter_map(slide).collect()
     });
     if !slides.is_empty() {

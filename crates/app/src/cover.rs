@@ -1,0 +1,258 @@
+//! Stands in for stashed windows at an edge that two screens share.
+//!
+//! Behind such an edge, a hidden window would show on the next screen. So it waits where no screen can show it, and a
+//! window of LoopWin takes its place at the edge. It shows a live picture of the real one, which Windows keeps up to
+//! date, and only as much of it as is on the right side of the edge.
+
+use std::collections::HashMap;
+use std::sync::mpsc::channel;
+use std::sync::{LazyLock, Mutex};
+
+use loopwin_core::geometry::Rect;
+use loopwin_core::session::WindowId;
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
+use windows_sys::Win32::Graphics::Dwm::*;
+use windows_sys::Win32::Graphics::Gdi::*;
+use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+use crate::shared::lock;
+use crate::win::{self, wide};
+use crate::{accent, shared};
+
+const CLASS: &str = "LoopWinCover";
+/// Asks the maker for a new window.
+const MAKE: u32 = WM_APP;
+
+#[derive(Clone, Copy)]
+struct Cover {
+    window: isize,
+    /// The picture of the real window. Zero if Windows gives none, and then the strip is a plain bar.
+    picture: isize,
+    /// Around the real window, where nothing can be seen.
+    border: [i32; 4],
+    /// What it stands for now, and the part of the screen where it may show.
+    frame: Rect,
+    within: Rect,
+}
+
+static COVERS: LazyLock<Mutex<HashMap<WindowId, Cover>>> = LazyLock::new(Mutex::default);
+
+/// A window that makes the others on its own thread. That one does nothing else, so they always answer Windows.
+static MAKER: LazyLock<isize> = LazyLock::new(|| {
+    let (sender, receiver) = channel();
+    let run = move || {
+        let class = wide(CLASS);
+        // SAFETY: plain creation calls and a usual message loop. The strings and `message` outlive the calls.
+        unsafe {
+            let class = WNDCLASSW {
+                lpfnWndProc: Some(procedure),
+                hInstance: GetModuleHandleW(std::ptr::null()),
+                hCursor: LoadCursorW(std::ptr::null_mut(), IDC_ARROW),
+                lpszClassName: class.as_ptr(),
+                ..std::mem::zeroed()
+            };
+            RegisterClassW(&class);
+            let _ = sender.send(make(HWND_MESSAGE) as isize);
+            let mut message = MSG::default();
+            while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
+                DispatchMessageW(&message);
+            }
+        }
+    };
+    match std::thread::Builder::new().name("covers".into()).spawn(run) {
+        Ok(_) => receiver.recv().unwrap_or(0),
+        Err(_) => 0,
+    }
+});
+
+fn make(parent: HWND) -> HWND {
+    // SAFETY: a plain creation call. The strings outlive it.
+    unsafe {
+        CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            wide(CLASS).as_ptr(),
+            wide("LoopWin").as_ptr(),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            parent,
+            std::ptr::null_mut(),
+            GetModuleHandleW(std::ptr::null()),
+            std::ptr::null(),
+        )
+    }
+}
+
+unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    // SAFETY: called by Windows with valid arguments
+    unsafe {
+        match message {
+            MAKE => make(std::ptr::null_mut()) as LRESULT,
+            WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
+            WM_ERASEBKGND => {
+                let mut area = RECT::default();
+                GetClientRect(window, &mut area);
+                let brush = CreateSolidBrush(GetWindowLongPtrW(window, GWLP_USERDATA) as u32);
+                FillRect(w as HDC, &area, brush);
+                DeleteObject(brush);
+                1
+            }
+            _ => DefWindowProcW(window, message, w, l),
+        }
+    }
+}
+
+impl Cover {
+    fn new(real: HWND) -> Option<Self> {
+        // SAFETY: the maker lives as long as the program, and the pointers outlive the calls
+        unsafe {
+            let window = SendMessageW(*MAKER as HWND, MAKE, 0, 0) as HWND;
+            if window.is_null() {
+                return None;
+            }
+            let mut picture = 0;
+            if DwmRegisterThumbnail(window, real, &mut picture) < 0 {
+                picture = 0;
+            }
+            if picture == 0 {
+                let [r, g, b] = accent::paint(&shared::settings()).start;
+                let color = u32::from(r) | u32::from(g) << 8 | u32::from(b) << 16;
+                SetWindowLongPtrW(window, GWLP_USERDATA, color as isize);
+            } else {
+                // Lets the black that is painted show what is behind, for example at round corners
+                let nothing = CreateRectRgn(0, 0, -1, -1);
+                let blur = DWM_BLURBEHIND {
+                    dwFlags: DWM_BB_ENABLE | DWM_BB_BLURREGION,
+                    fEnable: 1,
+                    hRgnBlur: nothing,
+                    fTransitionOnMaximized: 0,
+                };
+                DwmEnableBlurBehindWindow(window, &blur);
+                DeleteObject(nothing);
+            }
+            let border = win::invisible_border(real);
+            let nowhere = Rect::default();
+            Some(Self { window: window as isize, picture, border, frame: nowhere, within: nowhere })
+        }
+    }
+
+    /// Shows what could be seen of a window that is there, right behind another one.
+    fn show(&self, behind: HWND) {
+        let (window, frame) = (self.window as HWND, self.frame);
+        let seen = frame.intersection(&self.within);
+        let (x, y) = (seen.x.round(), seen.y.round());
+        let (w, h) = (seen.right().round() - x, seen.bottom().round() - y);
+        if w < 1.0 || h < 1.0 {
+            self.hide();
+            return;
+        }
+        // SAFETY: a stale handle only makes these calls fail, and the pointers outlive them
+        unsafe {
+            if self.picture != 0 {
+                let mut size = SIZE::default();
+                DwmQueryThumbnailSourceSize(self.picture, &mut size);
+                let [left, top, right, bottom] = self.border.map(f64::from);
+                let (pw, ph) = (f64::from(size.cx), f64::from(size.cy));
+                // Some versions of Windows count the invisible border too
+                let with_border = (pw - frame.w - left - right).abs() < (pw - frame.w).abs();
+                let [left, top, right, bottom] = if with_border { [left, top, right, bottom] } else { [0.0; 4] };
+                let across = (pw - left - right) / frame.w;
+                let down = (ph - top - bottom) / frame.h;
+                let (sx, sy) = (left + (x - frame.x) * across, top + (y - frame.y) * down);
+                let look = DWM_THUMBNAIL_PROPERTIES {
+                    dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | DWM_TNP_VISIBLE,
+                    rcDestination: RECT { left: 0, top: 0, right: w as i32, bottom: h as i32 },
+                    rcSource: RECT {
+                        left: sx.round() as i32,
+                        top: sy.round() as i32,
+                        right: (sx + w * across).round() as i32,
+                        bottom: (sy + h * down).round() as i32,
+                    },
+                    opacity: 255,
+                    fVisible: 1,
+                    fSourceClientAreaOnly: 0,
+                };
+                DwmUpdateThumbnailProperties(self.picture, &look);
+            }
+            let flags = SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
+            SetWindowPos(window, behind, x as i32, y as i32, w as i32, h as i32, flags);
+        }
+    }
+
+    fn hide(&self) {
+        // SAFETY: a stale handle only makes this fail
+        unsafe { ShowWindow(self.window as HWND, SW_HIDE) };
+    }
+
+    fn close(self) {
+        // SAFETY: the same. The thread that made the window closes it.
+        unsafe {
+            if self.picture != 0 {
+                DwmUnregisterThumbnail(self.picture);
+            }
+            SendMessageW(self.window as HWND, WM_CLOSE, 0, 0);
+        }
+    }
+}
+
+/// Puts the picture of a window at `frame`, right behind that window in the order of all windows. Only the part
+/// `within` shows.
+pub fn show(real: WindowId, frame: Rect, within: Rect) {
+    place(real, frame, within, real as HWND);
+}
+
+/// The same, but it stays there and leaves the way for other windows.
+pub fn rest(real: WindowId, frame: Rect, within: Rect) {
+    place(real, frame, within, out_of_the_way(real));
+}
+
+/// At the back, unless the window is always on top.
+fn out_of_the_way(real: WindowId) -> HWND {
+    // SAFETY: a stale handle gives zero
+    let on_top = unsafe { GetWindowLongW(real as HWND, GWL_EXSTYLE) } as u32 & WS_EX_TOPMOST != 0;
+    if on_top { real as HWND } else { HWND_BOTTOM }
+}
+
+fn place(real: WindowId, frame: Rect, within: Rect, behind: HWND) {
+    let known = lock(&COVERS).get(&real).copied();
+    let Some(mut cover) = known.or_else(|| Cover::new(real as HWND)) else { return };
+    (cover.frame, cover.within) = (frame, within);
+    cover.show(behind);
+    lock(&COVERS).insert(real, cover);
+}
+
+/// What the picture of a window covers, if there is one.
+pub fn frame(real: WindowId) -> Option<Rect> {
+    lock(&COVERS).get(&real).map(|c| c.frame)
+}
+
+/// Hides the strips of windows that can't be seen themselves now, such as those on another virtual desktop.
+pub fn hide_only(away: &[WindowId]) {
+    // Copied, since showing one can take a moment
+    let covers: Vec<(WindowId, Cover)> = lock(&COVERS).iter().map(|(id, cover)| (*id, *cover)).collect();
+    for (id, cover) in covers {
+        // SAFETY: safe with any value
+        let visible = unsafe { IsWindowVisible(cover.window as HWND) } != 0;
+        match away.contains(&id) {
+            true if visible => cover.hide(),
+            false if !visible => cover.show(out_of_the_way(id)),
+            _ => {}
+        }
+    }
+}
+
+pub fn remove(real: WindowId) {
+    let cover = lock(&COVERS).remove(&real);
+    if let Some(cover) = cover {
+        cover.close();
+    }
+}
+
+/// Removes those of windows that aren't stashed any more.
+pub fn keep_only(stashed: &[WindowId]) {
+    let gone: Vec<WindowId> = lock(&COVERS).keys().filter(|id| !stashed.contains(id)).copied().collect();
+    gone.into_iter().for_each(remove);
+}

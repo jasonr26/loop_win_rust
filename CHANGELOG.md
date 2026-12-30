@@ -4,9 +4,9 @@ Each release takes its notes from here. Lines aren't wrapped, because GitHub wou
 
 ## 0.8.0
 
-- **Stash.** Tuck a window behind the left, right or bottom edge of the screen, so that only a thin strip of it shows. Point at the strip, and the window slides out. Move away, and it hides again. This suits a chat, music or notes. While you hold **Right Ctrl**, or while the menu is open, press **A**, **D** or **S** to hide the window at the left, right or bottom, and **W** to bring it back.
+- **Stash.** Tuck a window behind the left, right or bottom edge of the screen, so that only a thin strip of it shows. Point at the strip, and the window slides out. Move away, and it hides again. This suits a chat, music or notes. While you hold **Right Ctrl**, or while the menu is open, press **A**, **D** or **S** to hide the window at the left, right or bottom, and **W** to bring it back. The same key again shows or hides the window that is stashed there, and **Shift** with the key stashes one more at that edge.
 - **Hidden windows never get lost.** All of them come back when you quit LoopWin, when it crashes, and when the screen they are on is unplugged. **Bring back stashed windows** in the menu of the icon next to the clock does it at any time.
-- **Settings for it** are under **Behavior**: how wide the strip is, and whether LoopWin switches to a window that slides out. The keys are on the **Keyboard** page, and any side of the menu can stash too.
+- **Settings for it** are under **Behavior**: how wide the strip is, whether LoopWin switches to a window that slides out, and whether several screens count as one, so that windows go to the outer edge of all of them instead of the edge of their own screen. The keys are on the **Keyboard** page, and any side of the menu can stash too.
 - **Guide.** A new page in the settings shows how to use LoopWin, with a small moving picture for each part: the menu, the keys, Stash, shortcuts and snapping by dragging. It opens by itself when you use LoopWin for the first time.
 - **Fixed:** a snapped window flickered between two sizes while you dragged it away. It now glides to its original size once, right under the pointer, and keeps it.
 - **Smoother settings.** The moving pictures in the settings pause while windows move, so that they don't slow the other animations down.

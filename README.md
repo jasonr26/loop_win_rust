@@ -107,11 +107,16 @@ Hold **Right Ctrl** and press **A**, and the window you are working in goes behi
 strip of it still shows. **D** hides it at the right edge, and **S** at the bottom.
 
 - Point at that part of the edge to slide the window out. It hides again when you move away.
+- Or hold **Right Ctrl** and press the same key again. That shows the window, and once more hides it.
 - Switch to it with Alt + Tab or the taskbar, and it slides out too. It stays until you switch to another window.
 - Press **W** to put it back where it was. Dragging it away or snapping it takes it out of the stash as well.
 
-You can stash several windows. At the same edge, each needs a part that no other covers, or else the older one comes back.
-With several screens, a window goes to an edge that has no other screen behind it.
+You can stash several windows. If there is one at an edge already, hold **Shift** too, as in **Shift** + **A**, to put another
+one there. The key without Shift then shows them one after the other. Each needs a part of the edge that no other covers, or
+else the older one comes back.
+
+With several screens, a window goes to the edge of the screen it is on, even if another screen is right behind that edge. To
+use the outer edge of all screens instead, turn that on under **Behavior**.
 
 Hidden windows come back when you quit LoopWin, and when their screen is unplugged. While windows are stashed, a second
 LoopWin process waits in the background to bring them back in case the first one crashes. If both were ended, start LoopWin

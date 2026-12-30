@@ -5,6 +5,8 @@ mod accent;
 #[cfg(windows)]
 mod controller;
 #[cfg(windows)]
+mod cover;
+#[cfg(windows)]
 mod demo;
 #[cfg(windows)]
 mod fluent;

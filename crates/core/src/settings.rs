@@ -92,6 +92,8 @@ pub struct Settings {
     pub stash_strip: f64,
     /// Whether a stashed window that slides out is ready to type in.
     pub stash_focus: bool,
+    /// Stashes at the outer edge of all screens instead of the edge of the screen a window is on.
+    pub stash_outer_edge: bool,
     pub step_size: f64,
     pub window_gap: f64,
     pub screen_gap: f64,
@@ -217,6 +219,7 @@ impl Default for Settings {
             restore_on_drag: true,
             stash_strip: 20.0,
             stash_focus: true,
+            stash_outer_edge: false,
             step_size: 20.0,
             window_gap: 0.0,
             screen_gap: 0.0,
@@ -277,7 +280,8 @@ impl Settings {
             Part::Keyboard => copy!(shift_reverses_cycles step_size keybinds shortcuts),
             Part::Behavior => copy!(
                 move_to_pointer_screen focus_after_move restart_cycles animation glide restore_on_drag drag_to_snap
-                windows_snaps_too stash_strip stash_focus window_gap screen_gap ignore_fullscreen excluded_apps
+                windows_snaps_too stash_strip stash_focus stash_outer_edge window_gap screen_gap ignore_fullscreen
+                excluded_apps
             ),
             Part::Colors => copy!(accent_source accent use_gradient gradient glass),
             Part::Menu => copy!(show_menu menu_thickness menu_corner_radius menu_actions),

@@ -9,13 +9,14 @@ use loopwin_core::action::{Action, Direction::*};
 use loopwin_core::drag;
 use loopwin_core::geometry::{Rect, Screen};
 use loopwin_core::session::{Placement, WindowId};
+use loopwin_core::stash::Stashed;
 use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, GetLastError, HWND, LPARAM, POINT, RECT, SetLastError};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_MOUSE, SendInput};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::motion::{between, ease};
 use crate::shared::{self, lock};
-use crate::{stash, win};
+use crate::{cover, stash, win};
 
 pub struct Job {
     pub window: WindowId,
@@ -36,6 +37,23 @@ pub struct Slide {
     pub to: Rect,
     /// Whether that hides it, so that it should also leave the way for other windows.
     pub hides: bool,
+    /// Set if another screen is behind that edge.
+    pub shared_edge: Option<SharedEdge>,
+}
+
+/// Where the picture goes that stands in for a window.
+pub struct SharedEdge {
+    pub hidden: Rect,
+    /// The part of its screen where it may show.
+    pub area: Rect,
+}
+
+impl Slide {
+    /// Takes a stashed window to where it should be now.
+    pub fn to_place(w: &Stashed) -> Self {
+        let shared_edge = w.waits_at.map(|_| SharedEdge { hidden: w.hidden, area: w.screen.work_area });
+        Self { window: w.id, to: w.place(), hides: !w.is_out, shared_edge }
+    }
 }
 
 enum Task {
@@ -171,18 +189,18 @@ pub fn may_move(window: HWND) -> bool {
 }
 
 fn slide_all(slides: &[Slide]) {
-    struct Moving {
-        window: HWND,
+    struct Moving<'a> {
+        slide: &'a Slide,
         from: Rect,
         to: Rect,
         border: [i32; 4],
     }
     let settings = shared::settings();
     let mut moving = Vec::new();
-    // SAFETY: a stale window handle only makes these calls fail
-    unsafe {
-        for s in slides {
-            let window = s.window as HWND;
+    for s in slides {
+        let window = s.window as HWND;
+        // SAFETY: a stale window handle only makes these calls fail
+        unsafe {
             if IsWindow(window) == 0 || IsHungAppWindow(window) != 0 || IsIconic(window) != 0 {
                 continue;
             }
@@ -190,10 +208,36 @@ fn slide_all(slides: &[Slide]) {
                 // Without switching to it, which would slide it out again
                 restore_at(window, win::placement(window).frame, SW_SHOWNOACTIVATE);
             }
-            let from = win::from_rect(win::visible_rect(window));
-            let scale = |screen: Option<Screen>| screen.map(|s| s.scale);
-            if settings.glide && scale(win::screen_of(window)) == scale(win::screen_showing(&s.to)) {
-                moving.push(Moving { window, from, to: s.to, border: win::invisible_border(window) });
+        }
+        let border = win::invisible_border(window);
+        let mut from = win::from_rect(win::visible_rect(window));
+        if let Some(edge) = &s.shared_edge {
+            // From where it can be seen, which may be only a picture already
+            from = cover::frame(s.window).unwrap_or(if from.intersects(&edge.area) { from } else { edge.hidden });
+            if settings.glide {
+                moving.push(Moving { slide: s, from, to: if s.hides { edge.hidden } else { s.to }, border });
+            }
+            continue;
+        }
+        let scale = |screen: Option<Screen>| screen.map(|s| s.scale);
+        if settings.glide && scale(win::screen_of(window)) == scale(win::screen_showing(&s.to)) {
+            moving.push(Moving { slide: s, from, to: s.to, border });
+        }
+    }
+    // Behind the window itself at first. By the next frame it shows the same, so nobody sees the window leave.
+    let mut leaving = false;
+    for m in moving.iter().filter(|m| m.slide.hides && !is_held(m.slide.window as HWND)) {
+        if let Some(edge) = &m.slide.shared_edge {
+            cover::show(m.slide.window, m.from, edge.area);
+            leaving = true;
+        }
+    }
+    if leaving {
+        win::wait_for_next_frame();
+        for m in moving.iter().filter(|m| m.slide.hides && m.slide.shared_edge.is_some()) {
+            let window = m.slide.window as HWND;
+            if !is_held(window) {
+                place(window, m.slide.to, &m.slide.to);
             }
         }
     }
@@ -201,16 +245,30 @@ fn slide_all(slides: &[Slide]) {
     while !moving.is_empty()
         && let Some(t) = clock.next_frame()
     {
-        // Someone took hold of it
-        moving.retain(|m| !is_held(m.window) && set_outer(m.window, between(&m.from, &m.to, t), m.border));
+        moving.retain(|m| {
+            let (window, now) = (m.slide.window as HWND, between(&m.from, &m.to, t));
+            // Someone took hold of it
+            if is_held(window) {
+                return false;
+            }
+            if let Some(edge) = &m.slide.shared_edge {
+                cover::show(m.slide.window, now, edge.area);
+                return true;
+            }
+            set_outer(window, now, m.border)
+        });
         if clock.last.elapsed() > SLOW {
             break;
         }
     }
+    let mut arrived = Vec::new();
     for s in slides {
         let window = s.window as HWND;
         // SAFETY: safe with any value
         if is_held(window) || unsafe { IsHungAppWindow(window) } != 0 {
+            if is_held(window) {
+                arrived.push(s.window);
+            }
             continue;
         }
         place(window, s.to, &s.to);
@@ -222,6 +280,16 @@ fn slide_all(slides: &[Slide]) {
                 SetWindowPos(window, HWND_BOTTOM, 0, 0, 0, 0, flags);
             }
         }
+        match &s.shared_edge {
+            // It may have been closed or brought back meanwhile
+            Some(edge) if s.hides && stash::contains(window) => cover::rest(s.window, edge.hidden, edge.area),
+            _ => arrived.push(s.window),
+        }
+    }
+    if arrived.iter().any(|&id| cover::frame(id).is_some()) {
+        // The window itself is there now
+        win::wait_for_next_frame();
+        arrived.into_iter().for_each(cover::remove);
     }
 }
 

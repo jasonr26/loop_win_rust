@@ -387,7 +387,8 @@ impl App {
             // SAFETY: safe with any value
             unsafe { IsWindow(id as HWND) != 0 }
         });
-        let session = Session::new(window.map(win::describe), screen, win::screens(), &mut history);
+        let mut session = Session::new(window.map(win::describe), screen, win::screens(), &mut history);
+        session.stash = stash::within_reach();
         drop(history);
 
         let delay = match kind {
@@ -429,6 +430,11 @@ impl App {
 
     /// Does what was chosen.
     fn place(&mut self, s: &Session) {
+        if let (Some(again), Some(action)) = (s.again, &s.action) {
+            self.stash.show_or_hide(again);
+            shared::count(action.direction);
+            return;
+        }
         let (Some(window), Some(action)) = (&s.window, &s.action) else { return };
         if action.direction == NoAction {
             return;
@@ -476,12 +482,18 @@ impl App {
             return;
         }
         self.drag = None;
-        let Some(window) = win::focused_window().filter(|&w| !is_excluded(w, &self.settings)) else { return };
-        // Keys say nothing about where the pointer is, so the window stays on its own screen
-        let Some(screen) = win::screen_of(window) else { return };
+        let window = win::focused_window();
+        if window.is_some_and(|w| is_excluded(w, &self.settings)) {
+            return;
+        }
+        // Keys say nothing about where the pointer is, so the window stays on its own screen. With none in use, a stashed
+        // one can still come out.
+        let (x, y) = win::cursor_position();
+        let Some(screen) = window.and_then(win::screen_of).or_else(|| win::screen_at(x, y)) else { return };
         mover::settle();
         let mut history = shared::history();
-        let mut session = Session::new(Some(win::describe(window)), screen, win::screens(), &mut history);
+        let mut session = Session::new(window.map(win::describe), screen, win::screens(), &mut history);
+        session.stash = stash::within_reach();
         session.choose(&action, &self.settings, &history);
         drop(history);
         self.place(&session);
@@ -705,7 +717,7 @@ pub fn look(s: &Session, origin: (i32, i32), scale: f64, settings: &Settings) ->
         None => s.action.as_ref().and_then(|a| angle_of(a, on_screen)),
     };
     let icon = match direction {
-        _ if s.window.is_none() => Icon::Warning,
+        _ if s.window.is_none() && s.again.is_none() => Icon::Warning,
         None | Some(NoAction) => Icon::None,
         Some(Minimize | MinimizeOthers) => Icon::Minimize,
         Some(Close) => Icon::Close,
@@ -723,7 +735,7 @@ pub fn look(s: &Session, origin: (i32, i32), scale: f64, settings: &Settings) ->
         angle,
         lit: s.action.is_some(),
         icon,
-        preview: s.frame.filter(|_| settings.show_preview && s.window.is_some()),
+        preview: s.frame.filter(|_| settings.show_preview && (s.window.is_some() || s.again.is_some())),
     }
 }
 
