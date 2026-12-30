@@ -39,31 +39,31 @@ Var WasRunning
 !define MUI_WELCOMEFINISHPAGE_BITMAP "side.bmp"
 !define MUI_ABORTWARNING
 
-!define MUI_WELCOMEPAGE_TITLE "Set up LoopWin ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "Window snapping, one flick away. Built in Rust.$\r$\n$\r$\nThis installs LoopWin for your account only and needs no administrator rights. Settings from an earlier version are kept.$\r$\n$\r$\nIf LoopWin is running, it is closed first."
+!define MUI_WELCOMEPAGE_TITLE "$(WelcomeTitle)"
+!define MUI_WELCOMEPAGE_TEXT "$(WelcomeText)"
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW ShowWelcomeIcon
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_TITLE "LoopWin is installed"
-!define MUI_FINISHPAGE_TEXT "You can find it in the Start menu. While it runs, its icon is next to the clock."
+!define MUI_FINISHPAGE_TITLE "$(FinishTitle)"
+!define MUI_FINISHPAGE_TEXT "$(FinishText)"
 !define MUI_FINISHPAGE_RUN "$INSTDIR\loopwin.exe"
-!define MUI_FINISHPAGE_RUN_TEXT "Start LoopWin now"
+!define MUI_FINISHPAGE_RUN_TEXT "$(FinishRun)"
 !define MUI_FINISHPAGE_SHOWREADME ""
 !define MUI_FINISHPAGE_SHOWREADME_NOTCHECKED
-!define MUI_FINISHPAGE_SHOWREADME_TEXT "Add a shortcut to the desktop"
+!define MUI_FINISHPAGE_SHOWREADME_TEXT "$(FinishDesktop)"
 !define MUI_FINISHPAGE_SHOWREADME_FUNCTION AddDesktopShortcut
 !define MUI_PAGE_CUSTOMFUNCTION_SHOW ShowFinishIcon
 !insertmacro MUI_PAGE_FINISH
 
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
-!insertmacro MUI_LANGUAGE "English"
+!include "languages.nsh"
 
 Function .onInit
   ${IfNot} ${AtLeastWin10}
   ${OrIfNot} ${RunningX64}
-    MessageBox MB_ICONSTOP "LoopWin needs 64-bit Windows 10 or 11." /SD IDOK
+    MessageBox MB_ICONSTOP "$(NeedsWindows)" /SD IDOK
     Abort
   ${EndIf}
 FunctionEnd
@@ -91,9 +91,9 @@ Function ${un}CloseLoopWin
     IntOp $1 $1 + 1
   ${LoopUntil} $1 > 50
   ; Versions before the first setup don't know that message
-  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "LoopWin is still running. Right-click its icon next to the clock, choose Quit, then press Retry." /SD IDCANCEL IDRETRY retry
+  MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(QuitFirst)" /SD IDCANCEL IDRETRY retry
   SetErrorLevel 2
-  Abort "LoopWin is still running."
+  Abort "$(StillRunning)"
 FunctionEnd
 !macroend
 !insertmacro CloseLoopWin ""
@@ -134,9 +134,9 @@ Function ReplaceProgram
   ${AndIf} $WasRunning == 1
     Exec '"${NEW}" --background --update-failed'
   ${EndIf}
-  MessageBox MB_ICONSTOP "Windows didn't let the new version of LoopWin start, so it wasn't installed. If you had an earlier version, it is still there." /SD IDOK
+  MessageBox MB_ICONSTOP "$(DidNotStart)" /SD IDOK
   SetErrorLevel 3
-  Abort "LoopWin wasn't installed."
+  Abort "$(NotInstalled)"
 FunctionEnd
 
 Section
@@ -147,7 +147,7 @@ Section
   File "${FILES}/LICENSE"
   File "${FILES}/THIRD-PARTY-LICENSES.txt"
   WriteUninstaller "$INSTDIR\uninstall.exe"
-  CreateShortcut "$SMPROGRAMS\LoopWin.lnk" "$INSTDIR\loopwin.exe" "" "" "" "" "" "Window snapping, one flick away"
+  CreateShortcut "$SMPROGRAMS\LoopWin.lnk" "$INSTDIR\loopwin.exe" "" "" "" "" "" "$(Tagline)"
 
   WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "LoopWin"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayVersion" "${VERSION}"
@@ -211,6 +211,8 @@ FunctionEnd
 
 Section Uninstall
   Call un.CloseLoopWin
+  ; Takes its folder out of the Path, if it was added there
+  ExecWait '"$INSTDIR\loopwin.exe" --forget-path'
   ; Only what the setup put there, in case the folder holds other files too
   Delete "$INSTDIR\loopwin.exe"
   Delete "$INSTDIR\loopwin.old.exe"
@@ -229,7 +231,7 @@ Section Uninstall
   DeleteRegKey HKCU "${UNINSTALL}"
 
   ${If} ${FileExists} "$APPDATA\LoopWin\*.*"
-    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "Delete your LoopWin settings and usage count too?" /SD IDNO IDNO keep
+    MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(DeleteSettings)" /SD IDNO IDNO keep
     Delete "$APPDATA\LoopWin\settings.json"
     Delete "$APPDATA\LoopWin\settings.broken.json"
     Delete "$APPDATA\LoopWin\usage.json"

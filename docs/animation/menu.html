@@ -4,11 +4,13 @@
 <style>body { margin: 0; background: #222 } canvas { display: block }</style>
 <canvas id="c" width="1200" height="750"></canvas>
 <script>
-// Open this file in a browser to watch it. make.mjs turns it into docs/menu.gif.
+// Open this file in a browser to watch it, in another language with ?zh-Hans at the end of the address. make.mjs turns it
+// into docs/menu.gif and one for each other language.
 const LENGTH = 14.4;
 const W = 1200, H = 750, GAP = 10, STRIP = 20;
 const c = document.getElementById('c').getContext('2d', { willReadFrequently: true });
-const BLUE = '#4169e1', INK = '#1c1c28', FONT = 'Inter, "Segoe UI", sans-serif';
+const BLUE = '#4169e1', INK = '#1c1c28', LANGUAGE = location.search.slice(1);
+const FONT = `Inter, "Segoe UI", ${LANGUAGE === 'zh-Hant' ? '"Noto Sans CJK TC", "Microsoft JhengHei UI"' : '"Noto Sans CJK SC", "Microsoft YaHei UI"'}, sans-serif`;
 
 const clamp = x => Math.min(1, Math.max(0, x));
 const ease = x => x * x * (3 - 2 * x);
@@ -48,13 +50,71 @@ const CAPTIONS = [
   [T.leave - 0.1, T.end - 0.2, 'Move away, and it hides'],
 ];
 
+const WORDS = {
+  'zh-Hans': {
+    'Hold your trigger': '按住触发键',
+    'Flick to a side': '甩向一侧',
+    'Let go': '松开',
+    'Hold': '按住',
+    'Flick': '一甩',
+    'Stash a window at the edge': '把窗口收到边缘',
+    'Point at it, and it slides out': '指向它，窗口就滑出来',
+    'Move away, and it hides': '移开，它又藏起来',
+    'Right Ctrl': '右 Ctrl',
+    'Photos': '照片',
+    'Trip notes': '旅行笔记',
+    'Weekend in the mountains': '山里的周末',
+    'Book the cabin': '预订小木屋',
+    'Check the train times': '查好火车时刻',
+    'Pack rain jackets': '带上雨衣',
+    'Charge the camera': '给相机充电',
+    'Buy a trail map': '买一张步道地图',
+    'Saturday': '星期六',
+    'Leave at 8:10 and change in the valley.': '8:10 出发，在山谷换车。',
+    'Walk up to the lake, about three hours.': '步行到湖边，大约三小时。',
+    'Dinner at the hut. Bring cash.': '在山屋吃晚饭，记得带现金。',
+    'Sunday': '星期日',
+    'Sunrise from the ridge, if it is clear.': '天气晴朗的话，在山脊看日出。',
+    'Slow breakfast, then the short way down.': '慢慢吃早饭，再走近路下山。',
+    'Train home at 16:40.': '16:40 坐火车回家。',
+  },
+  'zh-Hant': {
+    'Hold your trigger': '按住觸發鍵',
+    'Flick to a side': '甩向一側',
+    'Let go': '放開',
+    'Hold': '按住',
+    'Flick': '一甩',
+    'Stash a window at the edge': '把視窗收到邊緣',
+    'Point at it, and it slides out': '指向它，視窗就滑出來',
+    'Move away, and it hides': '移開，它又藏起來',
+    'Right Ctrl': '右 Ctrl',
+    'Photos': '相片',
+    'Trip notes': '旅行筆記',
+    'Weekend in the mountains': '山裡的週末',
+    'Book the cabin': '預訂小木屋',
+    'Check the train times': '查好火車時刻',
+    'Pack rain jackets': '帶上雨衣',
+    'Charge the camera': '幫相機充電',
+    'Buy a trail map': '買一張步道地圖',
+    'Saturday': '星期六',
+    'Leave at 8:10 and change in the valley.': '8:10 出發，在山谷轉車。',
+    'Walk up to the lake, about three hours.': '步行到湖邊，大約三小時。',
+    'Dinner at the hut. Bring cash.': '在山屋吃晚餐，記得帶現金。',
+    'Sunday': '星期日',
+    'Sunrise from the ridge, if it is clear.': '天氣晴朗的話，在稜線看日出。',
+    'Slow breakfast, then the short way down.': '慢慢吃早餐，再走近路下山。',
+    'Train home at 16:40.': '16:40 搭火車回家。',
+  },
+};
+const say = s => WORDS[LANGUAGE]?.[s] ?? s;
+
 function box(x, y, w, h, r, fill, stroke, line = 1) {
   c.beginPath(); c.roundRect(x, y, w, h, r);
   if (fill) { c.fillStyle = fill; c.fill(); }
   if (stroke) { c.strokeStyle = stroke; c.lineWidth = line; c.stroke(); }
 }
 function text(s, x, y, size, color = INK, weight = 400) {
-  c.font = `${weight} ${size}px ${FONT}`; c.fillStyle = color; c.fillText(s, x, y);
+  c.font = `${weight} ${size}px ${FONT}`; c.fillStyle = color; c.fillText(say(s), x, y);
 }
 function hill(color, points) {
   c.fillStyle = color; c.beginPath(); c.moveTo(0, points[0]);
@@ -197,7 +257,7 @@ function mouse(x, y, held) {
 }
 function key(s, x, y, down) {
   c.font = `600 19px ${FONT}`;
-  const w = c.measureText(s).width + 26;
+  const w = c.measureText(say(s)).width + 26;
   box(x, y + (down ? 2 : 0), w, 40, 8, down ? '#ffb400' : '#fff', '#3a3f55', 2);
   text(s, x + 13, y + 27 + (down ? 2 : 0), 19, INK, 600);
   return w;
@@ -211,7 +271,7 @@ function caption(t) {
   const shows = (before ? 1 : during(t, a, a + .2)) * (after ? 1 : 1 - during(t, b - .2, b));
   c.save(); c.globalAlpha = shows; c.translate(0, 12 * (1 - shows));
   c.font = `600 25px ${FONT}`;
-  const wide = c.measureText(words).width, left = keys ? 178 : 42;
+  const wide = c.measureText(say(words)).width, left = keys ? 178 : 42;
   const w = left + wide + 70, x = Math.round((W - w) / 2), y = H - 116;
   c.save(); c.shadowColor = 'rgba(0,0,30,.45)'; c.shadowBlur = 18; c.shadowOffsetY = 4;
   box(x, y, w, 86, 20, '#1b2140'); c.restore();

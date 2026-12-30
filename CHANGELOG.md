@@ -2,6 +2,13 @@
 
 Each release takes its notes from here. Lines aren't wrapped, because GitHub would show every line break in the notes.
 
+## 0.9.0
+
+- **Clearer settings.** The pages now follow what LoopWin does: the **Guide** comes first, then **Snap**, **Stash** and **Drag**, then the pages about LoopWin itself. Snap and Stash look alike and start with the triggers, which they share. Details that you rarely need are behind **More**. The trigger is now set under **Snap** or **Stash**, colors, speed and spacing are under **Appearance**, and tested mice are under **About**. All your settings stay as they are.
+- **Chinese.** LoopWin speaks Simplified and Traditional Chinese, and so do its setup and its README. It follows the language of Windows, and you can choose another one under **General**. The texts of each language are in one simple file, so anyone can correct them or add a language on GitHub.
+- **Commands.** Scripts, a Stream Deck and other apps can control LoopWin while it runs, such as with `loopwin run left-half`. `loopwin list` shows everything it can do. Under **General** you can copy a command that works anywhere, or turn on the word `loopwin` for terminals.
+- **The ring** is the new name of the circle that opens around the pointer. The Guide shows Snap, Stash and Drag in the same order as the settings.
+
 ## 0.8.0
 
 - **Stash.** Tuck a window behind the left, right or bottom edge of the screen, so that only a thin strip of it shows. A border in your accent color and a soft shadow make the strip easy to find, and the border stays on while the window is out. The strip shows in front of maximized windows too, but not in front of a full-screen game or video. Point at the strip, and the window slides out. Move away, and it hides again. This suits a chat, music or notes. While you hold **Right Ctrl**, or while the menu is open, press **A**, **D** or **S** to hide the window at the left, right or bottom, and **W** to bring it back. The same key again shows or hides the window that is stashed there, and **Shift** with the key stashes one more at that edge.

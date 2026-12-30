@@ -135,7 +135,8 @@ pub struct Settings {
 }
 
 /// The sides of the ring, as the language files call them.
-pub const SLOTS: [&str; 9] = ["up", "up-right", "right", "down-right", "down", "down-left", "left", "up-left", "middle"];
+pub const SLOTS: [&str; 9] =
+    ["up", "up-right", "right", "down-right", "down", "down-left", "left", "up-left", "middle"];
 
 pub fn default_menu_actions() -> Vec<Action> {
     vec![
@@ -192,15 +193,8 @@ pub enum Part {
 }
 
 impl Part {
-    pub const ALL: [Part; 7] = [
-        Part::Triggers,
-        Part::Snap,
-        Part::Stash,
-        Part::Drag,
-        Part::General,
-        Part::Appearance,
-        Part::Keyboard,
-    ];
+    pub const ALL: [Part; 7] =
+        [Part::Triggers, Part::Snap, Part::Stash, Part::Drag, Part::General, Part::Appearance, Part::Keyboard];
 }
 
 /// Offered on the page for keyboard shortcuts. Not there from the start, since other apps may use the same keys.

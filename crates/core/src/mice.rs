@@ -9,7 +9,7 @@ pub const LIST_URL: &str = "https://github.com/jasonr26/loop_win_rust/blob/maste
 pub struct Tested {
     /// The maker and the model.
     pub name: &'static str,
-    /// Buttons that open the menu, such as "Middle, mode shift".
+    /// Buttons that open the ring, such as "Middle, mode shift".
     pub buttons: &'static str,
 }
 

@@ -222,8 +222,7 @@ impl App {
 
         section(ui, t("stash.press"), t("stash.press.note"));
         card(ui, |ui| {
-            for (i, direction) in
-                STASH_EDGES.into_iter().chain([Direction::Unstash, Direction::UnstashAll]).enumerate()
+            for (i, direction) in STASH_EDGES.into_iter().chain([Direction::Unstash, Direction::UnstashAll]).enumerate()
             {
                 ui.push_id(("stash", i), |ui| {
                     let keys = keys_for(&self.settings, direction).unwrap_or_default().to_owned();

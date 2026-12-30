@@ -17,8 +17,8 @@ body:
   - type: textarea
     id: works
     attributes:
-      label: Which buttons open the menu?
-      description: Record a button on the **Trigger** page of LoopWin, then try it. List the ones that work, and the ones that don't.
+      label: Which buttons open the ring?
+      description: Record a button under **Snap** in the settings of LoopWin, then try it. List the ones that work, and the ones that don't.
       placeholder: |
         Works: middle, back, forward
         Doesn't work: the button below the wheel
@@ -35,7 +35,7 @@ body:
     id: details
     attributes:
       label: Details
-      description: LoopWin fills these in when you choose **Report your mouse** on its **Trigger** page.
+      description: LoopWin fills these in when you choose **Report your mouse** on its **About** page.
       render: text
     validations:
       required: false

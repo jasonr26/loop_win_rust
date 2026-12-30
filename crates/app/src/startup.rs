@@ -111,9 +111,8 @@ pub fn set_on_path(on: bool) -> bool {
     let (key, name, value) = (wide(ENVIRONMENT), wide(PATH), wide(&new));
     let bytes = size_of_val(value.as_slice()) as u32;
     // SAFETY: the pointers outlive the call, and the length counts the bytes of `value`
-    let status = unsafe {
-        RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), kind, value.as_ptr().cast(), bytes)
-    };
+    let status =
+        unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, key.as_ptr(), name.as_ptr(), kind, value.as_ptr().cast(), bytes) };
     status == ERROR_SUCCESS
 }
 

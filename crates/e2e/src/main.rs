@@ -1,11 +1,13 @@
 //! Drives the finished program with simulated input and checks where a real window ends up.
 //!
-//! Usage: `loopwin-e2e path\to\loopwin.exe [buttons|stash|screens|show menu|show hold]`. Takes over the mouse and keyboard for a few seconds.
+//! Usage: `loopwin-e2e path\to\loopwin.exe [buttons|stash|screens|commands|show menu|show hold]`. Takes over the mouse and keyboard for a few seconds.
 //! It uses its own settings, so yours are left alone, but quit LoopWin first.
 //!
 //! `buttons` tests triggers that keep their normal job, double clicks and shortcuts without the menu.
 //!
 //! `stash` tests tucking windows behind the screen edges, and that all of them come back.
+//!
+//! `commands` tests commands such as `loopwin run left-half`.
 //!
 //! `screens` tests the same at the edge between two screens. It needs a second one right beside the main one.
 //!
@@ -403,7 +405,7 @@ mod windows {
     fn start_with(program: &str, settings: &str) -> Child {
         let folder = std::env::temp_dir().join("loopwin-e2e");
         std::fs::create_dir_all(folder.join("LoopWin")).unwrap();
-        let settings = format!(r#"{{ "check_updates": false, {settings} }}"#);
+        let settings = format!(r#"{{ "check_updates": false, "language": "en", {settings} }}"#);
         std::fs::write(folder.join("LoopWin").join("settings.json"), settings).unwrap();
         let _ = std::fs::remove_file(folder.join("LoopWin").join("usage.json"));
         let child = Command::new(program).arg("--background").env("APPDATA", folder).spawn().expect("could not start");
@@ -1031,6 +1033,84 @@ mod windows {
         c.finish()
     }
 
+    /// Gives LoopWin a command. Returns the number it ends with and what it writes.
+    fn command(program: &str, words: &str) -> (i32, String) {
+        let folder = std::env::temp_dir().join("loopwin-e2e");
+        let output = Command::new(program).args(words.split(' ')).env("APPDATA", folder).output().unwrap();
+        let text = [output.stdout, output.stderr].concat();
+        (output.status.code().unwrap_or(-1), String::from_utf8_lossy(&text).trim().to_owned())
+    }
+
+    fn commands(program: &str, window: HWND, [l, t, r, b]: Edges) -> ! {
+        let mut c = Checks { failed: 0 };
+        let mx = l + (r - l) / 2;
+        let (left_half, left_third) = ([l, t, mx, b], [l, t, l + (r - l + 1) / 3, b]);
+        let mut says = |name: &str, words: &str, number: i32, part: &str| {
+            let (got, text) = command(program, words);
+            c.check(name, got == number && text.contains(part), format!(": {got}, {text}"));
+        };
+        says("a command needs a running LoopWin", "run left-half", 2, "isn't running");
+        says("but the list doesn't", "list", 0, "left-half");
+        says("and neither does the help", "help", 0, "loopwin run");
+        let mut child = start(program, true);
+        says("an unknown action gets a proposal", "run left-hafl", 1, "Did you mean left-half?");
+        says("an unknown command is explained", "dance", 1, "\"dance\"");
+
+        put_home(window);
+        let home = edges(window);
+        // SAFETY: the window exists
+        unsafe { SetForegroundWindow(window) };
+        wait(200);
+        let started = Instant::now();
+        let got = command(program, "run left-half");
+        let took = started.elapsed();
+        c.check("a command works", got == (0, String::new()), format!(": {got:?}"));
+        c.is_at("and places the window in use", window, left_half);
+        c.check("without a wait", took < Duration::from_millis(1500), format!(": {took:?}"));
+        command(program, "run left-half left-third");
+        c.is_at("several sizes start with the first one", window, left_third);
+        command(program, "run left-half left-third");
+        c.is_at("and go through the others", window, left_half);
+        command(program, "run undo");
+        c.is_at("undo works too", window, left_third);
+        c.check("the window in use stays in use", front() == window, String::new());
+
+        put_home(window);
+        command(program, "pause");
+        wait(200);
+        move_to(600, 450);
+        tap(F13);
+        wait(200);
+        c.check("paused, the trigger does nothing", overlays() == 0, format!(": {} overlays", overlays()));
+        command(program, "run right-half");
+        c.is_at("but commands still work", window, [mx, t, r, b]);
+        put_home(window);
+        command(program, "resume");
+        wait(200);
+        move_to(600, 450);
+        tap(F13);
+        move_to(520, 450);
+        click();
+        c.is_at("resumed, the trigger works again", window, left_half);
+
+        put_home(window);
+        command(program, "run stash-left");
+        wait(500);
+        c.check("a command stashes the window", edges(window)[2] < home[0], format!(": {:?}", edges(window)));
+        let got = command(program, "quit");
+        c.check("LoopWin quits when told to", got.0 == 0, format!(": {got:?}"));
+        for _ in 0..50 {
+            if child.try_wait().ok().flatten().is_some() {
+                break;
+            }
+            wait(100);
+        }
+        c.check("it ends", child.try_wait().ok().flatten().is_some(), String::new());
+        let _ = child.kill();
+        c.check("and brings the window back first", edges(window)[0] >= l, format!(": {:?}", edges(window)));
+        c.finish()
+    }
+
     pub fn main() {
         let arguments: Vec<String> = std::env::args().skip(1).collect();
         // SAFETY: always safe to call
@@ -1048,6 +1128,9 @@ mod windows {
         }
         if arguments.get(1).is_some_and(|a| a == "stash") {
             stash(&arguments[0], window, other, [l, t, r, b]);
+        }
+        if arguments.get(1).is_some_and(|a| a == "commands") {
+            commands(&arguments[0], window, [l, t, r, b]);
         }
         if arguments.get(1).is_some_and(|a| a == "screens") {
             screens(&arguments[0], window, other);

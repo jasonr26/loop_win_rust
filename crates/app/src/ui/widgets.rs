@@ -294,7 +294,8 @@ pub fn slider<N: egui::emath::Numeric>(
         ui.add_space(6.0);
         let moved = slide(ui, label, value, range);
         // Last, so that nothing moves when it comes and goes
-        let reset = *value != default && back_arrow(ui, &tf("back-to", &[("value", &format!("{:.0}{unit}", default.to_f64()))]));
+        let reset = *value != default
+            && back_arrow(ui, &tf("back-to", &[("value", &format!("{:.0}{unit}", default.to_f64()))]));
         if reset {
             *value = default;
         }
@@ -302,7 +303,12 @@ pub fn slider<N: egui::emath::Numeric>(
     })
 }
 
-pub fn slide<N: egui::emath::Numeric>(ui: &mut Ui, label: &str, value: &mut N, range: std::ops::RangeInclusive<N>) -> bool {
+pub fn slide<N: egui::emath::Numeric>(
+    ui: &mut Ui,
+    label: &str,
+    value: &mut N,
+    range: std::ops::RangeInclusive<N>,
+) -> bool {
     const KNOB: egui::Vec2 = vec2(20.0, 20.0);
     // A long label needs some room beside it
     let width = (ui.available_width() - 14.0 - BACK_ARROW - ui.spacing().item_spacing.x).clamp(80.0, 150.0);
@@ -447,7 +453,7 @@ pub fn fact_row(ui: &mut Ui, text: &str, left: impl FnOnce(&mut Ui)) {
 
 /// One line that sums up an action, with something on the left to tell it by. Returns whether it was clicked.
 pub fn action_row(ui: &mut Ui, open: bool, name: &str, action: &Action, left: impl FnOnce(&mut Ui)) -> bool {
-        let (area, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), egui::Sense::click());
+    let (area, response) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), egui::Sense::click());
     let is_cycle = action.direction == Direction::Cycle;
     let text = if is_cycle { tf("edit.steps", &[("n", &action.steps.len())]) } else { action.label() };
     response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, open, format!("{name}: {text}")));

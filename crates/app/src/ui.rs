@@ -25,7 +25,6 @@ use crate::{accent, hid, hooks, startup};
 pub use pages::PictureKeys;
 use widgets::{button, heading, keycaps, page_button, readable_on, warn};
 
-
 static OPEN: Mutex<Option<egui::Context>> = Mutex::new(None);
 static RECORDED: Mutex<Option<Option<Chord>>> = Mutex::new(None);
 /// The page to show next.
@@ -541,19 +540,17 @@ impl eframe::App for App {
         if wide && (picture.is_some() || matches!(self.page, Page::Snap | Page::Appearance)) {
             let space = egui::Frame::new().inner_margin(egui::Margin { left: 6, right: 16, top: 16, bottom: 16 });
             let width = (ui.available_width() - 520.0).clamp(290.0, 560.0);
-            egui::Panel::right("demo")
-                .exact_size(width)
-                .resizable(false)
-                .show_separator_line(false)
-                .frame(space)
-                .show(ui, |ui| match picture {
+            egui::Panel::right("demo").exact_size(width).resizable(false).show_separator_line(false).frame(space).show(
+                ui,
+                |ui| match picture {
                     Some(topic) => {
                         let time = self.guide.go_on(ui);
                         let width = ui.available_width();
                         guide::picture(ui, topic, time, width, accent::paint(&self.settings), &self.picture_keys());
                     }
                     None => self.demo.show(ui, &self.settings),
-                });
+                },
+            );
         }
         let body = egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 6, top: 14, bottom: 0 });
         egui::CentralPanel::default().frame(body).show(ui, |ui| {

@@ -37,8 +37,7 @@ fn written(name: &str) -> &str {
     if !language.eq_ignore_ascii_case("zh") {
         return language;
     }
-    let is_traditional =
-        |p: &str| ["hant", "tw", "hk", "mo"].iter().any(|t| p.eq_ignore_ascii_case(t));
+    let is_traditional = |p: &str| ["hant", "tw", "hk", "mo"].iter().any(|t| p.eq_ignore_ascii_case(t));
     let is_simplified = |p: &str| p.eq_ignore_ascii_case("hans");
     // The script comes before the country, as in zh-Hans-HK
     match parts.find(|p| is_traditional(p) || is_simplified(p)) {

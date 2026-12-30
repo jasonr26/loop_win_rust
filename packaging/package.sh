@@ -27,8 +27,9 @@ fi
 mkdir -p "$files"
 cp "$exe" "$files/loopwin.exe"
 cp LICENSE "$files/"
-# The pictures aren't in the packages
-sed -E '/^(!\[|<img )/d' README.md | cat -s > "$files/README.md"
+# The pictures and the other files aren't in the packages, so links to those go to GitHub
+repository=https://github.com/jasonr26/loop_win_rust/blob/v$version
+sed -E -e '/^(!\[|<img )/d' -e "s~\]\(((docs|languages)/|README\.)~]($repository/\1~g" README.md | cat -s > "$files/README.md"
 python3 packaging/licenses.py "$target" > "$files/THIRD-PARTY-LICENSES.txt"
 
 rm -f "$out/LoopWin-$version-portable.zip"

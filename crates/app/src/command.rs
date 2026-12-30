@@ -97,8 +97,7 @@ fn send(words: &str) -> Result<(), &'static str> {
         let data = COPYDATASTRUCT { dwData: MARK, cbData: words.len() as u32, lpData: words.as_ptr() as *mut _ };
         let mut answer = 0;
         let flags = SMTO_ABORTIFHUNG;
-        let sent =
-            SendMessageTimeoutW(window, WM_COPYDATA, 0, &raw const data as LPARAM, flags, 3000, &mut answer);
+        let sent = SendMessageTimeoutW(window, WM_COPYDATA, 0, &raw const data as LPARAM, flags, 3000, &mut answer);
         if sent != 0 && answer == 1 { Ok(()) } else { Err("command.no-answer") }
     }
 }

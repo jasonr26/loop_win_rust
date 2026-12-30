@@ -47,8 +47,8 @@ License: GPL-3.0-only
 LicenseUrl: {repository}/blob/v{version}/LICENSE
 ShortDescription: Window snapping, one flick away. Built in Rust.
 Description: >-
-  LoopWin makes window management on Windows simple and elegant. Open a radial menu with any mouse button or key, flick
-  toward a side, and your window snaps into place. Inspired by Loop for macOS.
+  LoopWin makes window management on Windows simple and elegant. Hold any mouse button or key, flick toward
+  a side, and your window snaps into place. Inspired by Loop for macOS.
 Moniker: loopwin
 Tags:
 - mouse
@@ -58,7 +58,7 @@ Tags:
 - window-manager
 - window-snapping
 ReleaseNotesUrl: {repository}/releases/tag/v{version}
-InstallationNotes: Open LoopWin from the Start menu to pick the mouse button or key that opens its menu.
+InstallationNotes: Open LoopWin from the Start menu to pick the mouse button or key to hold.
 """
 
 
