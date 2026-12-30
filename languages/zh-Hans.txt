@@ -126,6 +126,8 @@ pin.press.note = 按住触发键，再按下方的键。单击该键即可更改
 pin.same-key.does = 取消置顶
 pin.opacity.note = 立即生效，按住不放可连续调整。= 就是加号所在的键，也可以用数字小键盘的加减键。取消置顶后，窗口恢复原样。
 pin.border.note = 置顶后，窗口边框使用主题色。设为 0 可隐藏边框。
+pin.most = 最高透明度
+pin.step = 每按一次的变化
 
 # ---- 拖动分屏
 drag.title = 拖动分屏

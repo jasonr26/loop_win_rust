@@ -1163,11 +1163,17 @@ mod windows {
         let saved = std::fs::read_to_string(&file).unwrap_or_default();
         c.check("and the file is empty", saved.contains("\"windows\": []"), format!(": {saved}"));
 
-        child = start_with(program, SETTINGS);
+        child = start_with(program, &format!(r#"{SETTINGS}, "pin_transparency": 45, "pin_transparency_step": 25"#));
         switch_to(window);
         let got = command(program, "run pin");
         wait(300);
         c.check("a command pins too", got.0 == 0 && is_on_top(window), format!(": {got:?}"));
+        let seen = [(); 3].map(|()| {
+            command(program, "run more-transparent");
+            wait(200);
+            opacity(window)
+        });
+        c.check("step and limit are as set", seen == [Some(191), Some(140), Some(140)], format!(": {seen:?}"));
         c.check("LoopWin still runs", matches!(child.try_wait(), Ok(None)), String::new());
         c.check("and quits", quit(&mut child), String::new());
         wait(200);

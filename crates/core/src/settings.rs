@@ -102,6 +102,10 @@ pub struct Settings {
     pub stash_returns_home: bool,
     /// How wide the border around a pinned window is, at 100% scale. 0 shows none.
     pub pin_border: f64,
+    /// How transparent a pinned window can get, in percent. One that can't be seen at all would be lost.
+    pub pin_transparency: f64,
+    /// How much one press of a key changes that, in percent.
+    pub pin_transparency_step: f64,
     /// The same as `has_stash_keys`, for the key that pins.
     pub has_pin_key: bool,
     /// And for those that change how much shows through a pinned window.
@@ -263,6 +267,8 @@ impl Default for Settings {
             stash_outer_edge: false,
             stash_returns_home: false,
             pin_border: 3.0,
+            pin_transparency: 80.0,
+            pin_transparency_step: 10.0,
             has_pin_key: true,
             has_opacity_keys: true,
             step_size: 20.0,
@@ -305,6 +311,8 @@ impl Settings {
         self.stash_strip = self.stash_strip.clamp(1.0, 60.0);
         self.stash_border = self.stash_border.clamp(0.0, 10.0);
         self.pin_border = self.pin_border.clamp(0.0, 10.0);
+        self.pin_transparency = self.pin_transparency.clamp(10.0, 90.0);
+        self.pin_transparency_step = self.pin_transparency_step.clamp(1.0, 50.0);
         self.window_gap = self.window_gap.clamp(0.0, 200.0);
         self.screen_gap = self.screen_gap.clamp(0.0, 200.0);
         self.menu_thickness = self.menu_thickness.clamp(5.0, 35.0);
@@ -330,7 +338,7 @@ impl Settings {
                 show_menu menu_thickness menu_corner_radius
             ),
             Part::Stash => copy!(stash_strip stash_border stash_focus stash_outer_edge stash_returns_home),
-            Part::Pin => copy!(pin_border),
+            Part::Pin => copy!(pin_border pin_transparency pin_transparency_step),
             Part::Drag => copy!(drag_to_snap windows_snaps_too restore_on_drag),
             Part::General => copy!(language ignore_fullscreen excluded_apps),
             Part::Appearance => copy!(

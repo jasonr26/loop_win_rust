@@ -130,6 +130,8 @@ pin.press.note = Keep holding the trigger and press the key. Click it to change 
 pin.same-key.does = Unpin the window
 pin.opacity.note = This changes right away. Keep the key down for more. = is the key with the plus sign, and the number pad works too. Unpinning turns it off.
 pin.border.note = The line around a pinned window, in your accent color. 0 hides it.
+pin.most = Highest transparency
+pin.step = Change with each press
 
 # ---- Drag
 drag.title = Snap by dragging

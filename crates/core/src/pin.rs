@@ -38,14 +38,9 @@ pub struct Own {
     pub flags: u32,
 }
 
-/// In percent. A window that is even harder to see would only get lost.
-pub const LEAST_OPACITY: u8 = 20;
-const OPACITY_STEP: u8 = 10;
-
-/// The opacity one step further.
-pub fn next_opacity(now: u8, more_transparent: bool) -> u8 {
-    let next = if more_transparent { now.saturating_sub(OPACITY_STEP) } else { now.saturating_add(OPACITY_STEP) };
-    next.clamp(LEAST_OPACITY, 100)
+/// The opacity one step further, in percent. A window that is less opaque than `least` already stays so.
+pub fn next_opacity(now: u8, more_transparent: bool, step: u8, least: u8) -> u8 {
+    if more_transparent { now.saturating_sub(step).max(least.min(now)) } else { now.saturating_add(step).min(100) }
 }
 
 /// What Windows has to use for an opacity in percent, for a window that may let something through by itself.

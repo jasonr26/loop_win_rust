@@ -89,13 +89,17 @@ fn opacity_goes_in_steps_and_never_to_nothing() {
     let mut opacity = 100;
     let steps: Vec<u8> = (0..10)
         .map(|_| {
-            opacity = next_opacity(opacity, true);
+            opacity = next_opacity(opacity, true, 10, 20);
             opacity
         })
         .collect();
     assert_eq!(steps, [90, 80, 70, 60, 50, 40, 30, 20, 20, 20]);
-    assert_eq!(next_opacity(20, false), 30);
-    assert_eq!(next_opacity(100, false), 100);
+    assert_eq!(next_opacity(20, false, 10, 20), 30);
+    assert_eq!(next_opacity(100, false, 10, 20), 100);
+    assert_eq!([100, 70, 40].map(|now| next_opacity(now, true, 30, 25)), [70, 40, 25]);
+    // After the limit was raised, the key for more doesn't do the opposite
+    assert_eq!(next_opacity(20, true, 10, 50), 20);
+    assert_eq!(next_opacity(20, false, 10, 50), 30);
     assert_eq!((alpha(255, 100), alpha(255, 50), alpha(200, 50)), (255, 128, 100));
 }
 

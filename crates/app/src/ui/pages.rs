@@ -328,6 +328,11 @@ impl App {
         card(ui, |ui| {
             slider(ui, t("stash.border"), &mut s.pin_border, DEFAULTS.pin_border, 0.0..=10.0, " px");
             note(ui, t("pin.border.note"));
+            line(ui);
+            slider(ui, t("pin.most"), &mut s.pin_transparency, DEFAULTS.pin_transparency, 10.0..=90.0, "%");
+            line(ui);
+            let first = DEFAULTS.pin_transparency_step;
+            slider(ui, t("pin.step"), &mut s.pin_transparency_step, first, 1.0..=50.0, "%");
         });
     }
 

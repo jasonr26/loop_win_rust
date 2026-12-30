@@ -260,7 +260,9 @@ pub fn opacity(window: WindowId) -> Option<u8> {
 /// Lets more or less show through a pinned window. Says what is wrong if that doesn't work.
 pub fn change_opacity(window: HWND, more_transparent: bool) -> Result<(), &'static str> {
     let now = opacity(window as WindowId).ok_or("notice.opacity-not-pinned")?;
-    set_opacity(window, next_opacity(now, more_transparent))
+    let settings = shared::settings();
+    let (step, most) = (settings.pin_transparency_step.round() as u8, settings.pin_transparency.round() as u8);
+    set_opacity(window, next_opacity(now, more_transparent, step, 100 - most))
 }
 
 pub fn set_opacity(window: HWND, opacity: u8) -> Result<(), &'static str> {

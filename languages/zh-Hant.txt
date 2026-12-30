@@ -126,6 +126,8 @@ pin.press.note = 按住觸發鍵，再按下方的按鍵。按一下該按鍵即
 pin.same-key.does = 取消置頂
 pin.opacity.note = 立即生效，按住不放可連續調整。= 就是加號所在的鍵，也可以用數字鍵盤的加減鍵。取消置頂後，視窗恢復原狀。
 pin.border.note = 置頂後，視窗框線會使用輔色。設為 0 可隱藏框線。
+pin.most = 最高透明度
+pin.step = 每按一次的變化
 
 # ---- 拖曳分屏
 drag.title = 拖曳分屏

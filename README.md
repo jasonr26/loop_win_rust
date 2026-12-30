@@ -145,7 +145,8 @@ front of all others. The same keys again unpin it.
 
 - A border in your accent color shows which windows are pinned. Change its width under **Pin**, or set it to 0 to hide it.
 - Hold **Right Ctrl** and press **-** to let what is behind a pinned window show through, and **+** (the **=** key) to make it
-  more solid. This works right away, and also with the number pad. Unpinning makes the window solid again.
+  more solid. This works right away, and also with the number pad. Unpinning makes the window solid again. Under **Pin** you
+  can set how transparent a window can get, and how much each press changes.
 - You can pin several windows, and still move, snap and stash them.
 - The strips of stashed windows stay in front of pinned ones, so you can always reach them. A stashed window also slides out in
   front of them.
