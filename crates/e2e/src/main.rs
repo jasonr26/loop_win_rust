@@ -278,6 +278,28 @@ mod windows {
         }
     }
 
+    /// Whether a window has a border right in front of it, or `None` if there is no border anywhere.
+    fn has_border(window: HWND) -> Option<bool> {
+        let class = wide("LoopWinMark");
+        let mut found = std::ptr::null_mut();
+        let mut any = None;
+        // SAFETY: the string outlives the calls, and a stale handle gives null
+        unsafe {
+            loop {
+                found = FindWindowExW(std::ptr::null_mut(), found, class.as_ptr(), std::ptr::null());
+                if found.is_null() {
+                    return any;
+                }
+                if IsWindowVisible(found) != 0 {
+                    let (mark, inside) = (edges(found), edges(window));
+                    let around =
+                        mark[0] < inside[0] && mark[1] < inside[1] && mark[2] > inside[2] && mark[3] > inside[3];
+                    any = Some(any == Some(true) || (around && GetWindow(found, GW_HWNDNEXT) == window));
+                }
+            }
+        }
+    }
+
     /// Every place a window is at while something happens.
     fn watch(window: HWND, during: impl FnOnce()) -> Vec<Edges> {
         let stop = std::sync::atomic::AtomicBool::new(false);
@@ -559,6 +581,7 @@ mod windows {
             wait(700);
         });
         c.is_at("a key hides the window behind the left edge", window, hidden_left);
+        c.check("with a border", has_border(window) == Some(true), format!(": {:?}", has_border(window)));
         c.check("it glides there", seen.len() > 5, format!(": {seen:?}"));
         c.check("the window used before gets the keyboard", front() == other, String::new());
         let saved = std::fs::read_to_string(&file).unwrap_or_default();
@@ -568,6 +591,7 @@ mod windows {
         wait(100);
         c.is_at("pointing at the edge slides it out", window, shown_left);
         c.check("ready to use", front() == window, String::new());
+        c.check("still with its border", has_border(window) == Some(true), format!(": {:?}", has_border(window)));
         move_to(l + width / 2, middle);
         c.is_at("it stays while the pointer is on it", window, shown_left);
         move_to(away_x, away_y);
@@ -651,11 +675,13 @@ mod windows {
         move_to(l, middle);
         wait(500);
         drag(window, 500, 300);
+        c.check("without a border while it is dragged", has_border(window).is_none(), String::new());
         drop_at(500, 300);
         wait(200);
         let dropped = edges(window);
         move_to(away_x, away_y);
         c.is_at("dragging it away takes it out of the stash", window, dropped);
+        c.check("and the border is gone", has_border(window).is_none(), String::new());
 
         // SAFETY: the window exists
         unsafe { ShowWindow(window, SW_MAXIMIZE) };

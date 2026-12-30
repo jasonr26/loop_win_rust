@@ -1,115 +1,109 @@
-//! Makes the strips of stashed windows easy to see, also those of a white window in front of something white.
+//! Makes stashed windows easy to find, also a white one in front of something white: a border and a soft shadow.
 //!
-//! Each strip gets a window right in front of it that clicks go straight through.
+//! Each gets a window right in front of it that clicks go straight through.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
 use loopwin_core::geometry::Rect;
 use loopwin_core::session::WindowId;
-use loopwin_core::settings::Settings;
-use loopwin_core::stash::{Edge, Stashed};
+use loopwin_core::stash::Stashed;
 use windows_sys::Win32::Foundation::{HWND, POINT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{CreateCompatibleDC, DeleteDC, DeleteObject, GdiFlush, SelectObject};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::overlay::{blend, create_bitmap};
 use crate::paint::{self, Canvas};
-use crate::shared::lock;
-use crate::{accent, cover, shared, win};
+use crate::shared::{self, lock};
+use crate::{accent, cover, win};
 
 /// Room for the shadow, at 100% scale.
 const MARGIN: f64 = 14.0;
 
-/// The part of a stashed window that can be seen.
+/// How the mark of one window looks. In pixels, but whole ones only where it matters.
 #[derive(Clone, Copy, PartialEq)]
-pub struct Strip {
-    edge: Edge,
-    rect: Rect,
-    /// The part of its screen where the mark may show.
-    area: Rect,
-    scale: f64,
+pub struct Style {
+    border: f64,
+    margin: f64,
     /// Of the corners of the window.
     radius: f64,
+    color: [u8; 3],
 }
 
-impl Strip {
-    pub fn of(w: &Stashed) -> Self {
-        let area = w.screen.work_area;
-        let scale = w.screen.scale;
-        let radius = win::corner_radius(w.id as HWND) * scale;
-        Self { edge: w.edge, rect: w.hidden.intersection(&area), area, scale, radius }
+impl Style {
+    pub fn of(window: HWND, scale: f64) -> Self {
+        let settings = shared::settings();
+        Self {
+            border: (settings.stash_border * scale).round(),
+            margin: (MARGIN * scale).round(),
+            radius: win::corner_radius(window) * scale,
+            color: accent::paint(&settings).start,
+        }
     }
 }
 
 #[derive(Clone, Copy, PartialEq)]
 struct Mark {
     window: isize,
-    strip: Strip,
-    look: Look,
-}
-
-/// What the settings say.
-#[derive(Clone, Copy, PartialEq)]
-struct Look {
-    /// At 100% scale.
-    border: f64,
-    color: [u8; 3],
-}
-
-impl Look {
-    fn new(settings: &Settings) -> Self {
-        Self { border: settings.stash_border, color: accent::paint(settings).start }
-    }
+    /// What can be seen of the window with its shadow.
+    seen: Rect,
+    /// Where the window starts within that, and its size.
+    inner: Rect,
+    style: Style,
 }
 
 static MARKS: LazyLock<Mutex<HashMap<WindowId, Mark>>> = LazyLock::new(Mutex::default);
 
-/// Marks a strip, still so that nobody can see it. The strip then has to go right behind this. Returns false if it was
-/// there before.
-pub fn prepare(id: WindowId, strip: Strip, on_top: bool) -> bool {
+/// Marks a window that is at `frame`. Nothing shows outside of `within`, if that is given. Call [`attach`] or put the
+/// window behind it afterwards.
+pub fn show(id: WindowId, frame: &Rect, within: Option<&Rect>, style: Style) {
+    // Rounded in the same way as the window itself, so that they move together
+    let frame = Rect { x: frame.x.round(), y: frame.y.round(), w: frame.w.round(), h: frame.h.round() };
+    let m = style.margin;
+    let whole = frame.inset(-m, -m, -m, -m);
+    let seen = within.map_or(whole, |area| whole.intersection(area));
+    if seen.w < 1.0 || seen.h < 1.0 {
+        return remove(id);
+    }
     let known = lock(&MARKS).get(&id).copied();
     let window = known.map_or_else(cover::make_see_through, |m| m.window as HWND);
-    if window.is_null() || strip.rect.area() <= 0.0 {
-        return false;
+    if window.is_null() {
+        return;
     }
-    let new = Mark { window: window as isize, strip, look: Look::new(&shared::settings()) };
-    let changed = known != Some(new);
-    if changed {
-        draw(&new, 0.0);
-        lock(&MARKS).insert(id, new);
+    let inner = Rect { x: frame.x - seen.x, y: frame.y - seen.y, ..frame };
+    let new = Mark { window: window as isize, seen, inner, style };
+    let flags = SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_NOZORDER;
+    match known {
+        Some(old) if old == new => return,
+        // Windows only has to move the picture it has, which is much faster
+        Some(old) if old == (Mark { seen: Rect { x: old.seen.x, y: old.seen.y, ..seen }, ..new }) => {
+            // SAFETY: a stale handle only makes this fail
+            unsafe { SetWindowPos(window, std::ptr::null_mut(), seen.x as i32, seen.y as i32, 0, 0, flags) };
+        }
+        _ => draw(&new),
     }
-    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
-    // SAFETY: a stale handle only makes this fail
-    unsafe { SetWindowPos(window, if on_top { HWND_TOPMOST } else { HWND_BOTTOM }, 0, 0, 0, 0, flags) };
-    changed
+    lock(&MARKS).insert(id, new);
+    if known.is_none() {
+        // SAFETY: a stale handle only makes this fail
+        unsafe { SetWindowPos(window, std::ptr::null_mut(), 0, 0, 0, 0, flags | SWP_NOMOVE | SWP_SHOWWINDOW) };
+    }
 }
 
-fn draw(mark: &Mark, alpha: f64) {
-    let Strip { edge, rect, area, scale, radius } = mark.strip;
-    let margin = (MARGIN * scale).round();
-    let all = rect.inset(-margin, -margin, -margin, -margin).intersection(&area);
-    let (x, y) = (all.x.round(), all.y.round());
-    let (w, h) = ((all.right().round() - x) as i32, (all.bottom().round() - y) as i32);
-    let look = paint::Strip {
-        rect: Rect { x: rect.x - x, y: rect.y - y, ..rect },
-        edge,
-        radius,
-        border: (mark.look.border * scale).round().min(if edge == Edge::Bottom { rect.h } else { rect.w }),
-        margin,
-        color: mark.look.color,
-    };
+fn draw(mark: &Mark) {
+    let (x, y, w, h) = (mark.seen.x as i32, mark.seen.y as i32, mark.seen.w as i32, mark.seen.h as i32);
+    let Style { border, margin, radius, color } = mark.style;
+    let look = paint::Outline { rect: mark.inner, radius, border, margin, color };
     // SAFETY: plain GDI calls. The bitmap has w * h pixels, and everything made here is released.
     unsafe {
         let dc = CreateCompatibleDC(std::ptr::null_mut());
         if let Some((bitmap, pixels)) = create_bitmap(dc, w, h) {
             let previous = SelectObject(dc, bitmap);
             let pixels = std::slice::from_raw_parts_mut(pixels, (w * h) as usize);
-            paint::strip(&mut Canvas { pixels, width: w as usize, height: h as usize }, &look);
+            paint::outline(&mut Canvas { pixels, width: w as usize, height: h as usize }, &look);
             GdiFlush();
-            let (place, size, from) = (POINT { x: x as i32, y: y as i32 }, SIZE { cx: w, cy: h }, POINT::default());
+            let (place, size, from) = (POINT { x, y }, SIZE { cx: w, cy: h }, POINT::default());
             let window = mark.window as HWND;
-            UpdateLayeredWindow(window, std::ptr::null_mut(), &place, &size, dc, &from, 0, &blend(alpha), ULW_ALPHA);
+            UpdateLayeredWindow(window, std::ptr::null_mut(), &place, &size, dc, &from, 0, &blend(1.0), ULW_ALPHA);
             SelectObject(dc, previous);
             DeleteObject(bitmap);
         }
@@ -117,21 +111,50 @@ fn draw(mark: &Mark, alpha: f64) {
     }
 }
 
-/// How much can be seen of it, from 0 to 1.
-pub fn fade(id: WindowId, alpha: f64) {
-    let mark = lock(&MARKS).get(&id).copied();
-    mark.iter().for_each(|m| draw(m, alpha));
+/// Puts the mark right in front of its window, unless it is there already.
+pub fn attach(id: WindowId) {
+    let Some(mark) = lock(&MARKS).get(&id).map(|m| m.window as HWND) else { return };
+    let window = id as HWND;
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+    // SAFETY: a stale handle only makes these calls fail
+    unsafe {
+        if GetWindow(mark, GW_HWNDNEXT) == window || IsWindow(window) == 0 {
+            return;
+        }
+        let is_on_top = |w: HWND| GetWindowLongW(w, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
+        let put = |after: HWND| SetWindowPos(mark, after, 0, 0, 0, 0, flags);
+        let on_top = is_on_top(window);
+        let before = GetWindow(window, GW_HWNDPREV);
+        put(HWND_TOPMOST);
+        if !on_top {
+            // Now in front of all windows that aren't always on top
+            put(HWND_NOTOPMOST);
+        }
+        if !before.is_null() && before != mark && is_on_top(before) == on_top {
+            put(before);
+        }
+    }
 }
 
-/// Draws them again if the color or the width of the border changed.
-pub fn follow_settings(settings: &Settings) {
-    if lock(&MARKS).is_empty() {
-        return;
+/// Puts the mark behind all other windows. Its own window has to go there right afterwards.
+pub fn send_back(id: WindowId, on_top: bool) {
+    let Some(mark) = lock(&MARKS).get(&id).map(|m| m.window as HWND) else { return };
+    let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+    match on_top {
+        true => attach(id),
+        // SAFETY: a stale handle only makes this fail
+        false => _ = unsafe { SetWindowPos(mark, HWND_BOTTOM, 0, 0, 0, 0, flags) },
     }
-    let look = Look::new(settings);
-    let changed = |m: &mut Mark| (m.look != look).then(|| (m.look = look, *m).1);
-    let marks: Vec<Mark> = lock(&MARKS).values_mut().filter_map(changed).collect();
-    marks.iter().for_each(|m| draw(m, 1.0));
+}
+
+/// Brings the mark of a window that rests up to date with the settings and with its place.
+pub fn follow(w: &Stashed) {
+    let within = w.waits_at.map(|_| w.screen.work_area);
+    let frame = if w.is_out { win::placement(w.id as HWND).frame } else { w.hidden };
+    show(w.id, &frame, within.as_ref(), Style::of(w.id as HWND, w.screen.scale));
+    if w.is_out {
+        attach(w.id);
+    }
 }
 
 /// Hides those of windows that can't be seen themselves now, such as the ones on another virtual desktop.

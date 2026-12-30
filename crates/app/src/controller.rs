@@ -20,6 +20,7 @@ use windows_sys::Win32::System::Threading::CreateMutexW;
 use windows_sys::Win32::UI::Shell::NIN_BALLOONUSERCLICK;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+use crate::mark;
 use crate::motion::Look;
 use crate::mover::{self, Job};
 use crate::overlay::Overlay;
@@ -505,6 +506,8 @@ impl App {
     }
 
     fn drag_started(&mut self, window: HWND) {
+        // It would lag behind
+        mark::remove(window as isize);
         if let Some(d) = &mut self.drag
             && d.window == window
             && d.handover != Handover::None

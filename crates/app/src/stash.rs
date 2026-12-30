@@ -381,7 +381,9 @@ impl Keeper {
         let away = self.check_places(&settings);
         cover::hide_only(&away);
         mark::hide_only(&away);
-        mark::follow_settings(&settings);
+        if mover::is_idle() {
+            with_stash(|s| s.windows.clone()).iter().filter(|w| !away.contains(&w.id)).for_each(mark::follow);
+        }
         let around = self.around(away);
         let steps = with_stash(|s| s.decide(&around));
         self.carry_out(&steps, settings.stash_focus);

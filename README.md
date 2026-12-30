@@ -107,7 +107,8 @@ Press Esc before you let go to leave the window alone.
 Hold **Right Ctrl** and press **A**, and the window you are working in goes behind the left edge of the screen. Only a thin
 strip of it still shows, with a border in your accent color. **D** hides it at the right edge, and **S** at the bottom.
 
-- Point at that part of the edge to slide the window out. It hides again when you move away.
+- Point at that part of the edge to slide the window out. It hides again when you move away. The border stays on while
+  the window is out, and you can set how wide it is under **Behavior**.
 - Or hold **Right Ctrl** and press the same key again. That shows the window, and once more hides it.
 - Switch to it with Alt + Tab or the taskbar, and it slides out too. It stays until you switch to another window.
 - Press **W** to bring it back. It then stays at that edge, just where it slides out, and **Z** puts it where it was before

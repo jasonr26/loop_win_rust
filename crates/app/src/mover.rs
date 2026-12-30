@@ -39,7 +39,8 @@ pub struct Slide {
     pub hides: bool,
     /// Set if another screen is behind that edge.
     pub shared_edge: Option<SharedEdge>,
-    pub strip: mark::Strip,
+    /// Of the screen it is stashed on.
+    pub scale: f64,
 }
 
 /// Where the picture goes that stands in for a window.
@@ -50,10 +51,17 @@ pub struct SharedEdge {
 }
 
 impl Slide {
+    /// Shows where the window is, unless it isn't stashed any more.
+    fn mark(&self, frame: &Rect, style: mark::Style) {
+        if stash::contains(self.window as HWND) {
+            mark::show(self.window, frame, self.shared_edge.as_ref().map(|e| &e.area), style);
+        }
+    }
+
     /// Takes a stashed window to where it should be now.
     pub fn to_place(w: &Stashed) -> Self {
         let shared_edge = w.waits_at.map(|_| SharedEdge { hidden: w.hidden, area: w.screen.work_area });
-        Self { window: w.id, to: w.place(), hides: !w.is_out, shared_edge, strip: mark::Strip::of(w) }
+        Self { window: w.id, to: w.place(), hides: !w.is_out, shared_edge, scale: w.screen.scale }
     }
 }
 
@@ -199,9 +207,9 @@ fn slide_all(slides: &[Slide]) {
         from: Rect,
         to: Rect,
         border: [i32; 4],
+        style: mark::Style,
     }
     let settings = shared::settings();
-    slides.iter().filter(|s| !s.hides).for_each(|s| mark::remove(s.window));
     let mut moving = Vec::new();
     for s in slides {
         let window = s.window as HWND;
@@ -216,18 +224,19 @@ fn slide_all(slides: &[Slide]) {
             }
         }
         let border = win::invisible_border(window);
+        let style = mark::Style::of(window, s.scale);
         let mut from = win::from_rect(win::visible_rect(window));
         if let Some(edge) = &s.shared_edge {
             // From where it can be seen, which may be only a picture already
             from = cover::frame(s.window).unwrap_or(if from.intersects(&edge.area) { from } else { edge.hidden });
             if settings.glide {
-                moving.push(Moving { slide: s, from, to: if s.hides { edge.hidden } else { s.to }, border });
+                moving.push(Moving { slide: s, from, to: if s.hides { edge.hidden } else { s.to }, border, style });
             }
             continue;
         }
         let scale = |screen: Option<Screen>| screen.map(|s| s.scale);
         if settings.glide && scale(win::screen_of(window)) == scale(win::screen_showing(&s.to)) {
-            moving.push(Moving { slide: s, from, to: s.to, border });
+            moving.push(Moving { slide: s, from, to: s.to, border, style });
         }
     }
     // Behind the window itself at first. By the next frame it shows the same, so nobody sees the window leave.
@@ -255,44 +264,55 @@ fn slide_all(slides: &[Slide]) {
             let (window, now) = (m.slide.window as HWND, between(&m.from, &m.to, t));
             // Someone took hold of it
             if is_held(window) {
+                mark::remove(m.slide.window);
                 return false;
             }
-            if let Some(edge) = &m.slide.shared_edge {
-                cover::show(m.slide.window, now, edge.area);
-                return true;
-            }
-            set_outer(window, now, m.border)
+            let goes_on = match &m.slide.shared_edge {
+                Some(edge) => {
+                    cover::show(m.slide.window, now, edge.area);
+                    true
+                }
+                None => set_outer(window, now, m.border),
+            };
+            m.slide.mark(&now, m.style);
+            mark::attach(m.slide.window);
+            goes_on
         });
         if clock.last.elapsed() > SLOW {
             break;
         }
     }
     let mut arrived = Vec::new();
-    let mut marked = Vec::new();
     for s in slides {
         let window = s.window as HWND;
         // SAFETY: safe with any value
         if is_held(window) || unsafe { IsHungAppWindow(window) } != 0 {
             if is_held(window) {
+                mark::remove(s.window);
                 arrived.push(s.window);
             }
             continue;
         }
         place(window, s.to, &s.to);
+        let frame = match &s.shared_edge {
+            Some(edge) if s.hides => edge.hidden,
+            _ => win::placement(window).frame,
+        };
+        s.mark(&frame, mark::Style::of(window, s.scale));
         if s.hides {
             // SAFETY: a stale window handle only makes these calls fail
             unsafe {
                 // Going to the back would end that it is always on top
                 let on_top = GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST != 0;
-                // Before the window, which then goes behind it. It may have been closed or brought back meanwhile.
-                if stash::contains(window) && mark::prepare(s.window, s.strip, on_top) {
-                    marked.push(s.window);
-                }
+                // Before the window, which then goes behind it
+                mark::send_back(s.window, on_top);
                 if !on_top {
                     let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
                     SetWindowPos(window, HWND_BOTTOM, 0, 0, 0, 0, flags);
                 }
             }
+        } else {
+            mark::attach(s.window);
         }
         match &s.shared_edge {
             // It may have been closed or brought back meanwhile
@@ -305,13 +325,6 @@ fn slide_all(slides: &[Slide]) {
         win::wait_for_next_frame();
         arrived.into_iter().for_each(cover::remove);
     }
-    let mut clock = Clock::new(if settings.glide { settings.animation.glide() / 2.0 } else { 0.0 });
-    while !marked.is_empty()
-        && let Some(t) = clock.next_frame()
-    {
-        marked.iter().for_each(|&id| mark::fade(id, t));
-    }
-    marked.iter().for_each(|&id| mark::fade(id, 1.0));
 }
 
 /// Puts windows in front of all others, the last one first, and switches to that one.

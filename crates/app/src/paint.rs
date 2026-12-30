@@ -5,7 +5,6 @@
 use std::f64::consts::PI;
 
 use loopwin_core::geometry::Rect;
-use loopwin_core::stash::Edge;
 
 /// Pixels as Windows wants them for transparent windows: BGRA with colors already multiplied by alpha.
 pub struct Canvas<'a> {
@@ -478,11 +477,10 @@ pub fn panel(canvas: &mut Canvas, panel: &Panel) {
     }
 }
 
-/// Marks the strip of a stashed window.
-pub struct Strip {
-    /// Where it is on the canvas.
+/// What goes around a stashed window.
+pub struct Outline {
+    /// Where the window is on the canvas. It may reach past it.
     pub rect: Rect,
-    pub edge: Edge,
     /// Of the corners of the window.
     pub radius: f64,
     pub border: f64,
@@ -491,30 +489,28 @@ pub struct Strip {
     pub color: [u8; 3],
 }
 
-/// A border along the sides of the strip that are not at the edge of the screen, and a soft shadow around it.
-pub fn strip(canvas: &mut Canvas, strip: &Strip) {
-    let r = strip.rect;
-    // Seen from the free side: how far into the strip, and how far along it from its middle
-    let (length, depth) = if strip.edge == Edge::Bottom { (r.w, r.h) } else { (r.h, r.w) };
-    let radius = strip.radius.min(length / 2.0);
-    // Goes on behind the edge of the screen, so there is no border there
-    let deep = depth + strip.margin * 2.0 + radius;
-    let color = strip.color.map(f64::from);
+/// A border just inside the edges of a window, and a soft shadow around it.
+pub fn outline(canvas: &mut Canvas, o: &Outline) {
+    let (half_w, half_h) = (o.rect.w / 2.0, o.rect.h / 2.0);
+    let (center_x, center_y) = o.rect.center();
+    let radius = o.radius.min(half_w).min(half_h);
+    let color = o.color.map(f64::from);
+    // Most of it is the inside, where there is nothing to draw
+    let deep = o.border.max(radius) + 1.0;
+    let clamp = |v: f64, most: usize| v.clamp(0.0, most as f64) as usize;
+    let (left, right) = (clamp(o.rect.x + deep, canvas.width), clamp(o.rect.right() - deep, canvas.width));
+    let (top, bottom) = (clamp(o.rect.y + deep, canvas.height), clamp(o.rect.bottom() - deep, canvas.height));
     for (row, pixels) in canvas.pixels.chunks_exact_mut(canvas.width).enumerate() {
-        let y = row as f64 + 0.5;
-        for (column, out) in pixels.iter_mut().enumerate() {
-            let x = column as f64 + 0.5;
-            let (into, along) = match strip.edge {
-                Edge::Left => (r.right() - x, y - r.center().1),
-                Edge::Right => (x - r.x, y - r.center().1),
-                Edge::Bottom => (y - r.y, x - r.center().0),
-            };
-            let distance = rounded_rect(along, into - deep / 2.0, length / 2.0, deep / 2.0, radius);
-            let far = (distance.max(0.0) / strip.margin).min(1.0);
+        let empty = if (top..bottom).contains(&row) { left..right.max(left) } else { 0..0 };
+        let y = row as f64 + 0.5 - center_y;
+        for column in (0..empty.start).chain(empty.end..canvas.width) {
+            let x = column as f64 + 0.5 - center_x;
+            let distance = rounded_rect(x, y, half_w, half_h, radius);
+            let far = (distance.max(0.0) / o.margin).min(1.0);
             let mut p = Pixel::default();
             p.over([0.0; 3], 0.38 * (1.0 - far).powi(2) * (1.0 - coverage(distance)));
-            p.over(color, coverage((distance + strip.border / 2.0).abs() - strip.border / 2.0));
-            *out = p.pack();
+            p.over(color, coverage((distance + o.border / 2.0).abs() - o.border / 2.0));
+            pixels[column] = p.pack();
         }
     }
 }
