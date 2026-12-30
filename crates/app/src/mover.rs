@@ -521,12 +521,16 @@ fn resize(window: HWND, size: (f64, f64), border: [i32; 4]) {
         return;
     }
     let dragged = win::is_drag_button_held() && is_held(window);
+    let now = visible_part(window, border);
     if dragged && !let_go(window) {
         // The size comes back once the person lets go
         return;
     }
+    if dragged {
+        // Windows takes the end of a drag as a change of mind, and puts the window back to where the drag began
+        set_outer(window, now, border);
+    }
     let start = grip();
-    let now = visible_part(window, border);
     let wanted = drag::with_size(now, size, start);
     if !wanted.is_close_to(&now, 1.0) {
         let settings = shared::settings();

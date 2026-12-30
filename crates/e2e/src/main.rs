@@ -1245,10 +1245,18 @@ mod windows {
                 wait(8);
             }
         });
-        // Neither its place nor its size may flip back
-        let steady = seen
-            .windows(2)
-            .all(|s| s[1][0] >= s[0][0] - 1 && s[1][1] >= s[0][1] - 1 && size(s[1]).0 <= size(s[0]).0 + 1);
+        // Neither its place nor its size may flip back,
+        // except for the instant when LoopWin takes over the drag. Windows puts it back to its start then, and LoopWin
+        // corrects that before the next picture.
+        let back = seen.iter().skip(1).filter(|&&s| s == from).count();
+        let mut seen = seen;
+        let first = seen[0];
+        seen.retain(|&s| s != from);
+        seen.insert(0, first);
+        let steady = back <= 1
+            && seen
+                .windows(2)
+                .all(|s| s[1][0] >= s[0][0] - 1 && s[1][1] >= s[0][1] - 1 && size(s[1]).0 <= size(s[0]).0 + 1);
         c.check("it doesn't jump back and forth meanwhile", seen.len() > 5 && steady, format!(": {seen:?}"));
         c.check(
             "and has its old size while it is still dragged",
