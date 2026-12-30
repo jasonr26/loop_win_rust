@@ -132,6 +132,11 @@ pin.opacity.note = This changes right away. Keep the key down for more. = is the
 pin.border.note = The line around a pinned window, in your accent color. 0 hides it.
 pin.most = Highest transparency
 pin.step = Change with each press
+pin.now = Transparency {percent}%
+pin.frosted = Frosted glass behind transparent windows
+pin.frosted.note = Blurs what is behind them, so that their text stays easy to read. Windows does this only while its own "Transparency effects" are on and the battery saver is off.
+pin.solid = Solid while I use the window
+pin.solid.note = While the pointer is on it or it is the window in use. Otherwise it is transparent.
 
 # ---- Drag
 drag.title = Snap by dragging

@@ -24,6 +24,7 @@ macro_rules! own {
 }
 const SIMPLIFIED: Pair = own!("zh-Hans");
 const TRADITIONAL: Pair = own!("zh-Hant");
+pub const BOLD: [&[u8]; 2] = [SIMPLIFIED[1].1, TRADITIONAL[1].1];
 
 /// A file of Windows, and the number of the font in it.
 type File = (&'static str, u32);

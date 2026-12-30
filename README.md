@@ -147,6 +147,8 @@ front of all others. The same keys again unpin it.
 - Hold **Right Ctrl** and press **-** to let what is behind a pinned window show through, and **+** (the **=** key) to make it
   more solid. This works right away, and also with the number pad. Unpinning makes the window solid again. Under **Pin** you
   can set how transparent a window can get, and how much each press changes.
+- What is behind a transparent window is blurred, like frosted glass, so that the text in the window stays easy to read. Under
+  **Pin** you can turn that off, or have a transparent window turn solid while you use it.
 - You can pin several windows, and still move, snap and stash them.
 - The strips of stashed windows stay in front of pinned ones, so you can always reach them. A stashed window also slides out in
   front of them.
@@ -217,6 +219,8 @@ LoopWin isn't running or doesn't answer.
 - The strip of a stashed window lies in front of other windows, also of a maximized one, so it can cover a scroll bar
   there. It hides while a game or a video fills the screen.
 - A few apps don't let LoopWin make their windows transparent.
+- The frosted glass behind transparent windows needs "Transparency effects" to be on in the settings of Windows. It is off while
+  the battery saver is on.
 - A few apps decide for themselves whether they stay on top. If one insists, LoopWin gives up and unpins it.
 - To move or pin an app that runs as administrator, LoopWin has to run as administrator too.
 - Some apps can't get as small as the preview shows.

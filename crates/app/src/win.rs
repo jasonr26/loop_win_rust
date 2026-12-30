@@ -278,6 +278,16 @@ pub fn window_at(x: i32, y: i32) -> Option<HWND> {
     is_ordinary(window).then_some(window)
 }
 
+/// Whether a window is under the pointer or in use, or belongs to one that is, such as a menu or a dialog.
+pub fn is_used(window: HWND) -> bool {
+    let (x, y) = cursor_position();
+    // SAFETY: safe with any value
+    unsafe {
+        let owner = |w: HWND| GetAncestor(w, GA_ROOTOWNER);
+        owner(WindowFromPoint(POINT { x, y })) == window || owner(GetForegroundWindow()) == window
+    }
+}
+
 pub fn focused_window() -> Option<HWND> {
     // SAFETY: always safe to call
     let window = unsafe { GetAncestor(GetForegroundWindow(), GA_ROOT) };
@@ -446,9 +456,15 @@ pub fn system_accent() -> Option<[u8; 3]> {
     Some([abgr as u8, (abgr >> 8) as u8, (abgr >> 16) as u8])
 }
 
+const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+
 pub fn uses_dark_theme() -> bool {
-    let key = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
-    read_number(HKEY_CURRENT_USER, key, "AppsUseLightTheme") == Some(0)
+    read_number(HKEY_CURRENT_USER, PERSONALIZE, "AppsUseLightTheme") == Some(0)
+}
+
+/// Whether "Transparency effects" are on in the settings of Windows.
+pub fn allows_transparency() -> bool {
+    read_number(HKEY_CURRENT_USER, PERSONALIZE, "EnableTransparency") != Some(0)
 }
 
 /// Where the setup put LoopWin, if it was used.

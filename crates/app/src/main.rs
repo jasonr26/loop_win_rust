@@ -13,6 +13,8 @@ mod demo;
 #[cfg(windows)]
 mod fluent;
 #[cfg(windows)]
+mod frost;
+#[cfg(windows)]
 mod guide;
 #[cfg(windows)]
 mod hid;
@@ -20,6 +22,8 @@ mod hid;
 mod hooks;
 #[cfg(windows)]
 mod icons;
+#[cfg(windows)]
+mod label;
 #[cfg(windows)]
 mod mark;
 #[cfg(windows)]

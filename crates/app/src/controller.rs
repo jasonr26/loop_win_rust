@@ -34,7 +34,10 @@ use crate::shared::{
 use crate::stash::{self, Keeper};
 use crate::tray::{Choice, Tray};
 use crate::win::{self, wide};
-use crate::{accent, command, hid, hooks, pin, startup, ui, updates};
+use crate::{accent, command, hid, hooks, label, pin, startup, ui, updates};
+
+/// How far below the pointer a label stays clear of the ring, at 100% scale.
+const BELOW_RING: f64 = 88.0;
 
 pub const CLASS: &str = "LoopWinMain";
 /// Posted to ourselves when Explorer restarted.
@@ -240,7 +243,7 @@ impl App {
             self.follow_drag();
             self.is_dragging &= win::is_any_button_held();
             self.stash.tick(self.open.is_some() || self.is_dragging);
-            self.pins.tick();
+            self.pins.tick(self.open.as_ref().is_some_and(|o| o.before.is_some()));
 
             let busy = self.open.is_some() || self.is_dragging || self.overlay.is_animating();
             BUSY.store(busy, Ordering::Relaxed);
@@ -402,6 +405,7 @@ impl App {
                     }
                 }
                 self.overlay.hide();
+                label::hide();
             }
             // Already taken care of where they come from
             Event::SuppressMenuKey | Event::SuppressMenuKeySoon | Event::Follow | Event::Click(_) | Event::Press(_) => {
@@ -508,7 +512,7 @@ impl App {
             {
                 o.before = Some(BeforeOpacity { window, opacity, pinned });
             }
-            change_opacity(window, direction, repeat);
+            change_opacity(window, direction, repeat, Some((o.origin, o.scale)));
         }
         self.refresh_look();
     }
@@ -537,7 +541,7 @@ impl App {
             return;
         }
         if action.direction.changes_opacity() {
-            change_opacity(window.id as HWND, action.direction, false);
+            change_opacity(window.id as HWND, action.direction, false, None);
             return;
         }
         if action.direction.moves_focus() {
@@ -813,8 +817,28 @@ fn is_excluded(window: HWND, settings: &Settings) -> bool {
             .is_some_and(|name| settings.excluded_apps.iter().any(|a| a.trim().eq_ignore_ascii_case(&name)))
 }
 
-fn change_opacity(window: HWND, direction: Direction, repeat: bool) {
-    match pin::change_opacity(window, direction == MoreTransparent) {
+/// Also shows how transparent the window is now: next to the ring, or without one in the middle of the window.
+fn change_opacity(window: HWND, direction: Direction, repeat: bool, ring: Option<((i32, i32), f64)>) {
+    let done = pin::change_opacity(window, direction == MoreTransparent);
+    if let (Ok(()), Some(opacity)) = (done, pin::opacity(window as isize)) {
+        let screen = match ring {
+            Some(((x, y), _)) => win::screen_at(x, y),
+            None => win::screen_of(window),
+        };
+        if let Some(screen) = screen {
+            let area = screen.work_area;
+            let at = match ring {
+                Some(((x, y), scale)) => {
+                    let (x, y, away) = (f64::from(x), f64::from(y), BELOW_RING * scale);
+                    (x, if y + away * 1.3 < area.bottom() { y + away } else { y - away })
+                }
+                None => win::from_rect(win::visible_rect(window)).intersection(&area).center(),
+            };
+            let text = t("pin.now").replace("{percent}", &(100 - opacity).to_string());
+            label::show(&text, at, &area, screen.scale);
+        }
+    }
+    match done {
         Ok(()) if !repeat => shared::count(direction),
         Err(problem) if !repeat => shared::notify(t(problem)),
         _ => {}

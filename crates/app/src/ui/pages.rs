@@ -331,8 +331,13 @@ impl App {
             line(ui);
             slider(ui, t("pin.most"), &mut s.pin_transparency, DEFAULTS.pin_transparency, 10.0..=90.0, "%");
             line(ui);
-            let first = DEFAULTS.pin_transparency_step;
-            slider(ui, t("pin.step"), &mut s.pin_transparency_step, first, 1.0..=50.0, "%");
+            slider(ui, t("pin.step"), &mut s.transparency_step, DEFAULTS.transparency_step, 1.0..=50.0, "%");
+            line(ui);
+            toggle(ui, t("pin.frosted"), &mut s.pin_frosted);
+            note(ui, t("pin.frosted.note"));
+            line(ui);
+            toggle(ui, t("pin.solid"), &mut s.pin_solid_in_use);
+            note(ui, t("pin.solid.note"));
         });
     }
 

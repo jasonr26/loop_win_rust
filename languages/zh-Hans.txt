@@ -128,6 +128,11 @@ pin.opacity.note = 立即生效，按住不放可连续调整。= 就是加号�
 pin.border.note = 置顶后，窗口边框使用主题色。设为 0 可隐藏边框。
 pin.most = 最高透明度
 pin.step = 每按一次的变化
+pin.now = 透明度 {percent}%
+pin.frosted = 透明窗口后面加毛玻璃
+pin.frosted.note = 后面的内容会变模糊，窗口里的文字更容易看清。需要在 Windows 设置中打开“透明效果”，节电模式下不生效。
+pin.solid = 使用窗口时变为不透明
+pin.solid.note = 鼠标指针在窗口上，或正在使用这个窗口时，窗口不透明；其他时候恢复透明。
 
 # ---- 拖动分屏
 drag.title = 拖动分屏

@@ -81,7 +81,7 @@ pub fn show(id: WindowId, frame: &Rect, within: Option<&Rect>, style: Style) {
         return remove(id);
     }
     let known = lock(&MARKS).get(&id).copied();
-    let window = known.map_or_else(cover::make_see_through, |m| m.window as HWND);
+    let window = known.map_or_else(cover::make_mark, |m| m.window as HWND);
     if window.is_null() {
         return;
     }

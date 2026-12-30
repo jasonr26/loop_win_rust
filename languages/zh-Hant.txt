@@ -128,6 +128,11 @@ pin.opacity.note = 立即生效，按住不放可連續調整。= 就是加號�
 pin.border.note = 置頂後，視窗框線會使用輔色。設為 0 可隱藏框線。
 pin.most = 最高透明度
 pin.step = 每按一次的變化
+pin.now = 透明度 {percent}%
+pin.frosted = 透明視窗後面加毛玻璃
+pin.frosted.note = 後面的內容會變模糊，視窗裡的文字更容易看清楚。需要在 Windows 設定中開啟「透明效果」，省電模式下不會生效。
+pin.solid = 使用視窗時變為不透明
+pin.solid.note = 滑鼠游標在視窗上，或正在使用這個視窗時，視窗不透明；其他時候恢復透明。
 
 # ---- 拖曳分屏
 drag.title = 拖曳分屏

@@ -21,8 +21,9 @@ use crate::win::{self, wide};
 use crate::{accent, mark, shared};
 
 const CLASS: &str = "LoopWinCover";
-const MARK_CLASS: &str = "LoopWinMark";
-/// Asks the maker for a new window.
+/// Windows that clicks go through have nothing to do themselves. Their classes only tell them apart.
+const PASSIVE: [&str; 3] = ["LoopWinMark", "LoopWinLabel", "LoopWinGlass"];
+/// Asks the maker for a new window. With its extra styles, and which one of `PASSIVE` it is, from 1.
 const MAKE: u32 = WM_APP;
 
 #[derive(Clone, Copy)]
@@ -43,7 +44,7 @@ static COVERS: LazyLock<Mutex<HashMap<WindowId, Cover>>> = LazyLock::new(Mutex::
 static MAKER: LazyLock<isize> = LazyLock::new(|| {
     let (sender, receiver) = channel();
     let run = move || {
-        let (class, mark) = (wide(CLASS), wide(MARK_CLASS));
+        let class = wide(CLASS);
         // SAFETY: plain creation calls and a usual message loop. The strings and `message` outlive the calls.
         unsafe {
             let class = WNDCLASSW {
@@ -54,8 +55,11 @@ static MAKER: LazyLock<isize> = LazyLock::new(|| {
                 ..std::mem::zeroed()
             };
             RegisterClassW(&class);
-            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), lpszClassName: mark.as_ptr(), ..class });
-            let _ = sender.send(make(HWND_MESSAGE, 0) as isize);
+            for name in PASSIVE {
+                let name = wide(name);
+                RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), lpszClassName: name.as_ptr(), ..class });
+            }
+            let _ = sender.send(make(HWND_MESSAGE, 0, CLASS) as isize);
             let mut message = MSG::default();
             while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
                 DispatchMessageW(&message);
@@ -68,12 +72,12 @@ static MAKER: LazyLock<isize> = LazyLock::new(|| {
     }
 });
 
-fn make(parent: HWND, more: WINDOW_EX_STYLE) -> HWND {
+fn make(parent: HWND, more: WINDOW_EX_STYLE, class: &str) -> HWND {
     // SAFETY: a plain creation call. The strings outlive it.
     unsafe {
         CreateWindowExW(
             WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | more,
-            wide(if more == 0 { CLASS } else { MARK_CLASS }).as_ptr(),
+            wide(class).as_ptr(),
             wide("LoopWin").as_ptr(),
             WS_POPUP,
             0,
@@ -88,11 +92,24 @@ fn make(parent: HWND, more: WINDOW_EX_STYLE) -> HWND {
     }
 }
 
-/// A window that can be drawn with transparent parts, and that clicks go straight through.
-pub fn make_see_through() -> HWND {
-    let style = WS_EX_LAYERED | WS_EX_TRANSPARENT;
+fn make_passive(kind: LPARAM, style: WINDOW_EX_STYLE) -> HWND {
     // SAFETY: the maker lives as long as the program
-    unsafe { SendMessageW(*MAKER as HWND, MAKE, style as WPARAM, 0) as HWND }
+    unsafe { SendMessageW(*MAKER as HWND, MAKE, (style | WS_EX_TRANSPARENT) as WPARAM, kind) as HWND }
+}
+
+/// A window for a border, which can be drawn with transparent parts. Clicks go straight through it.
+pub fn make_mark() -> HWND {
+    make_passive(1, WS_EX_LAYERED)
+}
+
+/// The same for a few words.
+pub fn make_label() -> HWND {
+    make_passive(2, WS_EX_LAYERED)
+}
+
+/// A window without a picture of its own. Only what Windows itself draws for it can be seen.
+pub fn make_glass() -> HWND {
+    make_passive(3, 0)
 }
 
 /// Closes a window that was made here, on its own thread.
@@ -105,7 +122,10 @@ unsafe extern "system" fn procedure(window: HWND, message: u32, w: WPARAM, l: LP
     // SAFETY: called by Windows with valid arguments
     unsafe {
         match message {
-            MAKE => make(std::ptr::null_mut(), w as u32) as LRESULT,
+            MAKE => {
+                let class = (l as usize).checked_sub(1).map_or(CLASS, |n| PASSIVE[n]);
+                make(std::ptr::null_mut(), w as u32, class) as LRESULT
+            }
             WM_MOUSEACTIVATE => MA_NOACTIVATE as LRESULT,
             WM_ERASEBKGND => {
                 let mut area = RECT::default();

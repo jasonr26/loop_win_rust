@@ -547,3 +547,22 @@ pub fn outline(canvas: &mut Canvas, o: &Outline) {
         }
     }
 }
+
+/// A plate for a text that is on the canvas already, in white on black.
+pub fn label(canvas: &mut Canvas, dark: bool) {
+    let (plate, letters) = if dark { ([44.0; 3], [255.0; 3]) } else { ([249.0; 3], [26.0; 3]) };
+    let edge = if dark { [255.0; 3] } else { [0.0; 3] };
+    let (half_w, half_h) = (canvas.width as f64 / 2.0, canvas.height as f64 / 2.0);
+    for (row, pixels) in canvas.pixels.chunks_exact_mut(canvas.width).enumerate() {
+        for (column, pixel) in pixels.iter_mut().enumerate() {
+            let (x, y) = (column as f64 + 0.5 - half_w, row as f64 + 0.5 - half_h);
+            let distance = rounded_rect(x, y, half_w - 0.5, half_h - 0.5, half_h.min(half_w) - 0.5);
+            let letter = f64::from(*pixel >> 8 & 0xFF) / 255.0;
+            let mut p = Pixel::default();
+            p.over(plate, 0.96 * coverage(distance));
+            p.over(edge, 0.16 * coverage(distance) * (1.0 - coverage(distance + 1.0)));
+            p.over(letters, letter);
+            *pixel = p.pack();
+        }
+    }
+}

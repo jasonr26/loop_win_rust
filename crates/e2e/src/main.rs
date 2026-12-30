@@ -314,6 +314,31 @@ mod windows {
         }
     }
 
+    /// The visible windows that LoopWin made for a purpose.
+    fn helpers(class: &str) -> Vec<HWND> {
+        let class = wide(class);
+        let mut found = Vec::new();
+        let mut last = std::ptr::null_mut();
+        loop {
+            // SAFETY: the string outlives the call, and a null window means the first one
+            last = unsafe { FindWindowExW(std::ptr::null_mut(), last, class.as_ptr(), std::ptr::null()) };
+            if last.is_null() {
+                return found;
+            }
+            // SAFETY: safe with any value
+            if unsafe { IsWindowVisible(last) } != 0 {
+                found.push(last);
+            }
+        }
+    }
+
+    /// Whether frosted glass is right behind a window and as large as what can be seen of it.
+    fn is_frosted(window: HWND) -> bool {
+        // SAFETY: a stale handle gives null
+        let next = unsafe { GetWindow(window, GW_HWNDNEXT) };
+        helpers("LoopWinGlass").contains(&next) && edges(next) == edges(window) && is_on_top(next)
+    }
+
     /// What Windows blends the window with, unless it is solid.
     fn opacity(window: HWND) -> Option<u8> {
         let (mut color, mut alpha, mut flags) = (0, 0, 0);
@@ -919,7 +944,8 @@ mod windows {
         let mut c = Checks { failed: 0 };
         let file = std::env::temp_dir().join("loopwin-e2e").join("LoopWin").join("pins.json");
         let _ = std::fs::remove_file(&file);
-        let mut child = start_with(program, SETTINGS);
+        // Larger steps than usual, which are easier to tell apart
+        let mut child = start_with(program, &format!(r#"{SETTINGS}, "transparency_step": 10"#));
         let (a, d, w, pin) = (b'A' as u16, b'D' as u16, b'W' as u16, b'T' as u16);
         put_home(other);
         put_home(window);
@@ -995,12 +1021,17 @@ mod windows {
         // See-through, right away while the trigger is held
         let (less, more) = (0xBD, 0xBB);
         c.check("nothing shows through at first", opacity(window).is_none(), String::new());
+        // Wine lets go of the trigger when the label comes up, so that is there before the rest
+        hold_and_press(less);
+        wait(200);
         key(VK_RCONTROL, true);
-        for _ in 0..3 {
+        for _ in 0..2 {
             tap(less);
         }
         wait(200);
         c.check("a key lets something show through", opacity(window) == Some(179), format!(": {:?}", opacity(window)));
+        c.check("which a label says", helpers("LoopWinLabel").len() == 1, String::new());
+        c.check("with frosted glass behind it", is_frosted(window), String::new());
         key(VK_RCONTROL, false);
         wait(200);
         c.check("once for each press", opacity(window) == Some(179), format!(": {:?}", opacity(window)));
@@ -1039,6 +1070,7 @@ mod windows {
         hold_and_press(pin);
         wait(300);
         c.check("the window is solid once it is unpinned", opacity(window).is_none(), String::new());
+        c.check("and the glass is gone", helpers("LoopWinGlass").is_empty(), String::new());
         hold_and_press(less);
         wait(200);
         c.check("and only a pinned one changes", opacity(window).is_none(), String::new());
@@ -1144,7 +1176,7 @@ mod windows {
         switch_to(window);
         hold_and_press(less);
         wait(200);
-        c.check("see-through as well", opacity(window) == Some(230), format!(": {:?}", opacity(window)));
+        c.check("see-through as well, by 5%", opacity(window) == Some(242), format!(": {:?}", opacity(window)));
         switch_to(other);
         let _ = child.kill();
         let _ = child.wait();
@@ -1163,7 +1195,7 @@ mod windows {
         let saved = std::fs::read_to_string(&file).unwrap_or_default();
         c.check("and the file is empty", saved.contains("\"windows\": []"), format!(": {saved}"));
 
-        child = start_with(program, &format!(r#"{SETTINGS}, "pin_transparency": 45, "pin_transparency_step": 25"#));
+        child = start_with(program, &format!(r#"{SETTINGS}, "pin_transparency": 45, "transparency_step": 25"#));
         switch_to(window);
         let got = command(program, "run pin");
         wait(300);
@@ -1174,10 +1206,37 @@ mod windows {
             opacity(window)
         });
         c.check("step and limit are as set", seen == [Some(191), Some(140), Some(140)], format!(": {seen:?}"));
+        wait(1600);
+        c.check("the label goes away", helpers("LoopWinLabel").is_empty(), String::new());
         c.check("LoopWin still runs", matches!(child.try_wait(), Ok(None)), String::new());
         c.check("and quits", quit(&mut child), String::new());
         wait(200);
         c.check("without a pin left", !is_on_top(window) && !is_on_top(other), String::new());
+
+        let more = r#""pin_solid_in_use": true, "pin_frosted": false, "pin_border": 0, "transparency_step": 50"#;
+        child = start_with(program, &format!("{SETTINGS}, {more}"));
+        let [_, _, right, bottom] = edges(window);
+        move_to(right + 60, bottom - 20);
+        switch_to(window);
+        command(program, "run pin");
+        command(program, "run more-transparent");
+        wait(300);
+        c.check("what a person sets shows at once", opacity(window) == Some(128), format!(": {:?}", opacity(window)));
+        c.check("without glass", helpers("LoopWinGlass").is_empty(), String::new());
+        wait(1800);
+        c.check("then it is solid while in use", opacity(window) == Some(255), format!(": {:?}", opacity(window)));
+        switch_to(other);
+        wait(400);
+        c.check("and transparent otherwise", opacity(window) == Some(128), format!(": {:?}", opacity(window)));
+        move_to(right - 40, bottom - 20);
+        wait(400);
+        c.check("solid under the pointer", opacity(window) == Some(255), format!(": {:?}", opacity(window)));
+        move_to(right + 60, bottom - 20);
+        wait(400);
+        c.check("until that leaves", opacity(window) == Some(128), format!(": {:?}", opacity(window)));
+        c.check("and quits again", quit(&mut child), String::new());
+        wait(200);
+        c.check("with a solid window", opacity(window).is_none(), format!(": {:?}", opacity(window)));
         c.finish()
     }
 

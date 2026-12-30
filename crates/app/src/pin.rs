@@ -16,10 +16,12 @@ use windows_sys::Win32::Graphics::Gdi::{RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, R
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::shared::{self, lock};
-use crate::{cover, mark, mover, stash, win};
+use crate::{cover, frost, label, mark, mover, stash, win};
 
 /// How often to look where the windows are.
 const LOOK_EVERY: Duration = Duration::from_millis(40);
+/// How much a window changes with each look when it turns solid by itself, in percent.
+const FADE_BY: u8 = 20;
 const ORDER_ONLY: SET_WINDOW_POS_FLAGS = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
 
 #[derive(Clone, Copy)]
@@ -28,8 +30,10 @@ struct Pin {
     /// Not pinned by the person: a stashed window that would otherwise slide out behind a pinned one.
     passing: bool,
     losses: Losses,
-    /// In percent.
+    /// In percent, as the person set it.
     opacity: u8,
+    /// What it has now. More while it is in use, if the person wants that.
+    shown: u8,
     opacity_losses: Losses,
     /// Where it was the last time, with its invisible border. The same place again means that it stands still.
     seen_at: Option<Rect>,
@@ -43,6 +47,12 @@ struct Still {
     invisible: [i32; 4],
     scale: f64,
     maximized: bool,
+}
+
+impl Pin {
+    fn make_solid(&mut self) {
+        (self.window.own, self.opacity, self.shown) = (None, 100, 100);
+    }
 }
 
 /// Only the main thread adds and removes these. Not locked while calling other windows, like the stash.
@@ -167,8 +177,11 @@ pub fn rescue() {
     while win::front_window().is_null() && started.elapsed() < Duration::from_millis(200) {
         std::thread::sleep(Duration::from_millis(10));
     }
-    in_order(left).iter().filter(|p| exists(p)).for_each(give_back);
+    in_order(left.clone()).iter().filter(|p| exists(p)).for_each(give_back);
     let _ = File::default().save(&path());
+    // While the windows of the crashed LoopWin disappear, Windows can name the wrong one as in use. So look once more.
+    std::thread::sleep(Duration::from_millis(150));
+    in_order(left).iter().filter(|p| exists(p) && !p.stays_on_top).for_each(|p| take_down(p.id as HWND));
 }
 
 /// Back to front, so that they keep their order when each goes right behind the same window.
@@ -187,6 +200,7 @@ fn add(window: HWND, passing: bool) -> bool {
         passing,
         losses: Losses::default(),
         opacity: 100,
+        shown: 100,
         opacity_losses: Losses::default(),
         seen_at: None,
         still: None,
@@ -209,6 +223,7 @@ fn forget(id: WindowId) {
         if !stash::contains(id as HWND) {
             mark::remove(id);
         }
+        frost::remove(id);
     }
     follower::watch();
     save();
@@ -261,13 +276,14 @@ pub fn opacity(window: WindowId) -> Option<u8> {
 pub fn change_opacity(window: HWND, more_transparent: bool) -> Result<(), &'static str> {
     let now = opacity(window as WindowId).ok_or("notice.opacity-not-pinned")?;
     let settings = shared::settings();
-    let (step, most) = (settings.pin_transparency_step.round() as u8, settings.pin_transparency.round() as u8);
+    let (step, most) = (settings.transparency_step.round() as u8, settings.pin_transparency.round() as u8);
     set_opacity(window, next_opacity(now, more_transparent, step, 100 - most))
 }
 
 pub fn set_opacity(window: HWND, opacity: u8) -> Result<(), &'static str> {
     let id = window as WindowId;
-    let Some(p) = all().into_iter().find(|p| p.window.id == id && p.opacity != opacity) else { return Ok(()) };
+    let is_new = |p: &Pin| p.window.id == id && (p.opacity, p.shown) != (opacity, opacity);
+    let Some(p) = all().into_iter().find(is_new) else { return Ok(()) };
     if hangs(window) {
         return Err("notice.not-responding");
     }
@@ -290,11 +306,11 @@ pub fn set_opacity(window: HWND, opacity: u8) -> Result<(), &'static str> {
         save();
     } else if !let_through(window, &own, opacity) {
         restore_opacity(window, &own);
-        change(id, |p| (p.window.own, p.opacity) = (None, 100));
+        change(id, Pin::make_solid);
         save();
         return Err("notice.opacity-refused");
     }
-    change(id, |p| p.opacity = opacity);
+    change(id, |p| (p.opacity, p.shown) = (opacity, opacity));
     Ok(())
 }
 
@@ -374,12 +390,14 @@ impl Keeper {
     }
 
     /// Goes on with everything.
-    pub fn tick(&mut self) {
+    pub fn tick(&mut self, is_adjusting: bool) {
         let nothing_to_do = lock(&PINS).is_empty() && lock(&RELEASED).is_empty();
         if self.looked.elapsed() < LOOK_EVERY || nothing_to_do {
             return;
         }
         self.looked = Instant::now();
+        label::tick();
+        let is_adjusting = is_adjusting || label::is_shown();
         let released = {
             let mut released = lock(&RELEASED);
             released.retain(|(p, since)| {
@@ -402,6 +420,7 @@ impl Keeper {
                 let now = win::from_rect(win::window_rect(window));
                 change(id, |p| p.seen_at = Some(now));
                 keep_opacity(p);
+                fade(id, is_adjusting);
                 follow(id, p.seen_at == Some(now));
             }
         }
@@ -425,12 +444,16 @@ impl Keeper {
 
     /// Before LoopWin quits.
     pub fn stop(&mut self) {
+        label::hide();
         let pins = all();
         in_order(pins.iter().map(|p| p.window).collect()).iter().for_each(give_back);
         {
             let _drawing = lock(&DRAWING);
             lock(&PINS).clear();
-            pins.iter().for_each(|p| mark::remove(p.window.id));
+            for p in &pins {
+                mark::remove(p.window.id);
+                frost::remove(p.window.id);
+            }
         }
         save();
     }
@@ -440,11 +463,25 @@ impl Keeper {
 fn keep_opacity(mut p: Pin) {
     let (id, window) = (p.window.id, p.window.id as HWND);
     let Some(own) = p.window.own.filter(|_| p.opacity < 100 && !is_layered(window) && !hangs(window)) else { return };
-    if p.opacity_losses.again(stash::now()) && let_through(window, &own, p.opacity) {
+    if p.opacity_losses.again(stash::now()) && let_through(window, &own, p.shown) {
         change(id, |now| now.opacity_losses = p.opacity_losses);
     } else {
-        change(id, |p| (p.window.own, p.opacity) = (None, 100));
+        change(id, Pin::make_solid);
         save();
+    }
+}
+
+/// Brings a transparent window closer to how it should be now: solid while it is in use, if the person wants that. Not
+/// while they set how transparent it is, since they have to see that.
+fn fade(id: WindowId, is_adjusting: bool) {
+    let Some(p) = all().into_iter().find(|p| p.window.id == id && p.opacity < 100) else { return };
+    let window = id as HWND;
+    let is_solid = !is_adjusting && shared::settings().pin_solid_in_use && win::is_used(window);
+    let wanted = if is_solid { 100 } else { p.opacity };
+    let shown = wanted.clamp(p.shown.saturating_sub(FADE_BY), p.shown.saturating_add(FADE_BY));
+    let Some(own) = p.window.own.filter(|_| shown != p.shown && !hangs(window)) else { return };
+    if let_through(window, &own, shown) {
+        change(id, |p| p.shown = shown);
     }
 }
 
@@ -467,13 +504,20 @@ fn follow(id: WindowId, is_still: bool) {
     let _drawing = lock(&DRAWING);
     let window = id as HWND;
     let Some(p) = all().into_iter().find(|p| p.window.id == id && !p.passing) else { return };
-    if stash::contains(window) {
-        // That one has a border of its own
-        return;
+    let settings = shared::settings();
+    let is_frosted = p.opacity < 100 && settings.pin_frosted && frost::is_possible();
+    if !is_frosted {
+        frost::remove(id);
     }
-    let width = shared::settings().pin_border;
-    let screen = win::screen_of(window).filter(|s| width > 0.0 && win::is_ordinary(window) && !win::covers(window, s));
-    let Some(screen) = screen else { return mark::remove(id) };
+    if stash::contains(window) {
+        // That one has a border of its own, and waits partly out of sight
+        return frost::remove(id);
+    }
+    let screen = win::screen_of(window).filter(|s| win::is_ordinary(window) && !win::covers(window, s));
+    let Some(screen) = screen.filter(|_| is_frosted || settings.pin_border > 0.0) else {
+        frost::remove(id);
+        return mark::remove(id);
+    };
     let area = screen.work_area;
     let maximized = win::is_maximized(window);
     let (outer, visible) = (win::window_rect(window), win::visible_rect(window));
@@ -498,6 +542,12 @@ fn follow(id: WindowId, is_still: bool) {
         p.still.is_some_and(|s| !is_still && frame != s.frame && (frame.w, frame.h) == (s.frame.w, s.frame.h));
     if is_still {
         change(id, |p| p.still = Some(Still { frame, invisible, scale: screen.scale, maximized }));
+    }
+    if is_frosted {
+        frost::show(id, &frame, if maximized { 0.0 } else { win::corner_radius(window) });
+    }
+    if settings.pin_border <= 0.0 {
+        return mark::remove(id);
     }
     if only_moves {
         // Always the same picture, which Windows can move at once
