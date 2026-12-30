@@ -124,6 +124,7 @@ stash.back.many = 全部取回
 pin.intro = 让窗口始终显示在最前面，适合看视频、开会或记笔记。
 pin.press.note = 按住触发键，再按下方的键。单击该键即可更改设置。
 pin.same-key.does = 取消置顶
+pin.opacity.note = 立即生效，按住不放可连续调整。= 就是加号所在的键，也可以用数字小键盘的加减键。取消置顶后，窗口恢复原样。
 pin.border.note = 置顶后，窗口边框使用主题色。设为 0 可隐藏边框。
 
 # ---- 拖动分屏
@@ -270,6 +271,9 @@ guide.back.all = 取回所有收起的窗口
 guide.pin.note = 按住触发键，按一下对应的键，再松开触发键。窗口会始终显示在最前面。
 guide.pin.key = 置顶或取消置顶
 guide.pin.1 = 置顶的窗口带有主题色边框。
+guide.pin.opacity = 还可以让置顶窗口透出后面的内容：
+guide.pin.more = 更透明
+guide.pin.less = 更不透明
 guide.pin.2 = 收起的窗口也可以置顶，滑出时会显示在最前面。
 guide.drag.off = 默认关闭。
 guide.drag = 把窗口拖到边缘
@@ -373,7 +377,10 @@ notice.no-keyboard = Windows 不允许 LoopWin 检测按键。请尝试重启 Lo
 notice.not-responding = 那个窗口没有响应，因此未做更改。
 notice.administrator = 该窗口以管理员身份运行。LoopWin 也需要以管理员身份运行才能操作它。
 notice.no-program = LoopWin 无法从 Windows 获取该窗口所属的程序，因此无法收起窗口。
-notice.pin-not-saved = 窗口没有置顶，因为 LoopWin 无法保存之后取消置顶所需的记录。
+notice.pin-not-saved = 窗口没有改变，因为 LoopWin 无法保存之后恢复窗口所需的记录。
+notice.still-on-top = Windows 没有让 LoopWin 取消这个窗口的置顶。关闭后重新打开，即可恢复正常。
+notice.opacity-not-pinned = 只有置顶的窗口可以调整透明度，请先置顶。
+notice.opacity-refused = 该应用不允许 LoopWin 调整窗口的透明度。
 notice.stash-not-saved = 窗口没有收起，因为 LoopWin 无法保存它原来的位置。
 
 # ---- 终端中的命令。命令本身在所有语言中都相同。
@@ -422,6 +429,8 @@ action.FillAvailableSpace = 填满可用空间
 action.Center = 居中
 action.RaisedCenter = 居中偏上
 action.Pin = 置顶或取消置顶
+action.MoreTransparent = 让置顶窗口更透明
+action.LessTransparent = 让置顶窗口更不透明
 action.Minimize = 最小化
 action.MinimizeOthers = 最小化其他窗口
 action.Close = 关闭

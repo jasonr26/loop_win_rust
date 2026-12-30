@@ -66,6 +66,15 @@ impl Key {
         }
     }
 
+    /// The same sign on the main part of the keyboard.
+    pub fn off_the_number_pad(self) -> Key {
+        match self.0 {
+            0x6B => Key(0xBB),
+            0x6D => Key(0xBD),
+            _ => self,
+        }
+    }
+
     pub fn parse(name: &str) -> Option<Key> {
         let name = name.trim();
         if let Some((code, _)) = NAMES.iter().find(|(_, n)| n.eq_ignore_ascii_case(name)) {

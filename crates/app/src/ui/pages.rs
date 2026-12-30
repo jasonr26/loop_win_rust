@@ -243,7 +243,7 @@ impl App {
 
         section(ui, t("stash.press"), t("stash.press.note"));
         card(ui, |ui| {
-            self.key_rows(ui, &[&STASH_EDGES[..], &[Direction::Unstash, Direction::UnstashAll]].concat());
+            self.key_rows(ui, 0, &[&STASH_EDGES[..], &[Direction::Unstash, Direction::UnstashAll]].concat());
             let edges = STASH_EDGES.map(|d| keys_for(&self.settings, d).filter(|k| !k.contains('+')));
             if edges.iter().any(Option::is_some) {
                 fact_row(ui, t("stash.one-more"), |ui| {
@@ -288,9 +288,9 @@ impl App {
         });
     }
 
-    /// What some keys do while the trigger is held. A click on a row changes its key.
-    fn key_rows(&mut self, ui: &mut Ui, directions: &[Direction]) {
-        for (i, &direction) in directions.iter().enumerate() {
+    /// What some keys do while the trigger is held. A click on a row changes its key. `first` counts the rows above.
+    fn key_rows(&mut self, ui: &mut Ui, first: usize, directions: &[Direction]) {
+        for (i, &direction) in (first..).zip(directions) {
             ui.push_id(("key for", i), |ui| {
                 let keys = keys_for(&self.settings, direction).unwrap_or_default().to_owned();
                 let open = self.open_row == Some(i);
@@ -316,8 +316,11 @@ impl App {
 
         section(ui, t("stash.press"), t("pin.press.note"));
         card(ui, |ui| {
-            self.key_rows(ui, &[Direction::Pin]);
+            self.key_rows(ui, 0, &[Direction::Pin]);
             fact_row(ui, t("pin.same-key.does"), |ui| _ = ui.label(bold(t("stash.same-key"))));
+            line(ui);
+            self.key_rows(ui, 1, &[Direction::MoreTransparent, Direction::LessTransparent]);
+            note(ui, t("pin.opacity.note"));
         });
 
         let s = &mut self.settings;
@@ -860,6 +863,9 @@ impl App {
             line(ui);
             topic(ui, Topic::Pin, "guide.tuck", &mut |ui| {
                 key_line(ui, Direction::Pin, "guide.pin.key");
+                ui.label(t("guide.pin.opacity"));
+                key_line(ui, Direction::MoreTransparent, "guide.pin.more");
+                key_line(ui, Direction::LessTransparent, "guide.pin.less");
                 ui.label(t("guide.pin.1"));
                 ui.label(t("guide.pin.2"));
             });

@@ -331,7 +331,7 @@ fn older_settings_get_the_new_keys_once() {
     let old = r#"{ "keybinds": [{ "keys": "A", "action": { "direction": "Close" } }] }"#;
     let s = Settings::from_json(old).unwrap();
     let keys: Vec<&str> = s.keybinds.iter().map(|k| k.keys.as_str()).collect();
-    assert_eq!(keys, ["A", "D", "S", "W", "Shift + W", "T"]);
+    assert_eq!(keys, ["A", "D", "S", "W", "Shift + W", "T", "-", "="]);
     assert_eq!(s.keybinds[0].action.direction, Close);
     let mut fewer = s.clone();
     fewer.keybinds.truncate(1);

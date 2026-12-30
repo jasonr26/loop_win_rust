@@ -35,7 +35,7 @@ fn main() {
 #[cfg(windows)]
 mod windows {
     use std::process::{Child, Command};
-    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
     use std::sync::mpsc::channel;
     use std::thread::sleep;
     use std::time::{Duration, Instant};
@@ -100,6 +100,9 @@ mod windows {
         unsafe { NotifyWinEvent(event, window, OBJID_WINDOW, 0) };
     }
 
+    /// The window for which a plain request to leave the top does nothing, as can happen with Windows itself.
+    static STUBBORN: AtomicIsize = AtomicIsize::new(0);
+
     unsafe extern "system" fn procedure(w: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         match message {
             WM_XBUTTONDOWN => _ = BACK_CLICKS.fetch_add(1, Ordering::SeqCst),
@@ -111,6 +114,13 @@ mod windows {
             WM_EXITSIZEMOVE if is_wine() => announce(w, EVENT_SYSTEM_MOVESIZEEND),
             WM_ACTIVATE if is_wine() && wparam as u32 & 0xFFFF != WA_INACTIVE => announce(w, EVENT_SYSTEM_FOREGROUND),
             WM_KEYDOWN if wparam == F13 as usize => _ = F13_PRESSES.fetch_add(1, Ordering::SeqCst),
+            WM_WINDOWPOSCHANGING if STUBBORN.load(Ordering::SeqCst) == w as isize => {
+                // SAFETY: Windows passes a valid pointer with this message
+                let change = unsafe { &mut *(lparam as *mut WINDOWPOS) };
+                if change.hwndInsertAfter == HWND_NOTOPMOST {
+                    change.flags |= SWP_NOZORDER;
+                }
+            }
             _ => {}
         }
         // SAFETY: passes on what Windows gave us
@@ -302,6 +312,17 @@ mod windows {
                 }
             }
         }
+    }
+
+    /// What Windows blends the window with, unless it is solid.
+    fn opacity(window: HWND) -> Option<u8> {
+        let (mut color, mut alpha, mut flags) = (0, 0, 0);
+        // SAFETY: the pointers outlive the call
+        let known = unsafe {
+            GetWindowLongW(window, GWL_EXSTYLE) as u32 & WS_EX_LAYERED != 0
+                && GetLayeredWindowAttributes(window, &mut color, &mut alpha, &mut flags) != 0
+        };
+        known.then_some(alpha)
     }
 
     /// Whether the strip of a hidden window is what can be seen at a point, with its border beside it.
@@ -893,7 +914,8 @@ mod windows {
 
     fn pin(program: &str, window: HWND, other: HWND, [l, t, r, b]: Edges) -> ! {
         const STRIP: i32 = 20;
-        const SETTINGS: &str = r#""hold_trigger": "Right Ctrl", "stash_returns_home": true"#;
+        // Wine lets go of the simulated trigger as soon as the ring opens, so it stays closed
+        const SETTINGS: &str = r#""hold_trigger": "Right Ctrl", "stash_returns_home": true, "show_menu": false"#;
         let mut c = Checks { failed: 0 };
         let file = std::env::temp_dir().join("loopwin-e2e").join("LoopWin").join("pins.json");
         let _ = std::fs::remove_file(&file);
@@ -970,12 +992,91 @@ mod windows {
         wait(400);
         c.check("until it is back", has_border(window) == Some(true), format!(": {:?}", has_border(window)));
 
+        // See-through, right away while the trigger is held
+        let (less, more) = (0xBD, 0xBB);
+        c.check("nothing shows through at first", opacity(window).is_none(), String::new());
+        key(VK_RCONTROL, true);
+        for _ in 0..3 {
+            tap(less);
+        }
+        wait(200);
+        c.check("a key lets something show through", opacity(window) == Some(179), format!(": {:?}", opacity(window)));
+        key(VK_RCONTROL, false);
+        wait(200);
+        c.check("once for each press", opacity(window) == Some(179), format!(": {:?}", opacity(window)));
+        c.check("and leaves the window pinned", is_on_top(window), String::new());
+        hold_and_press(more);
+        wait(200);
+        c.check("another key takes it back", opacity(window) == Some(204), format!(": {:?}", opacity(window)));
+        hold_and_press(0x6D);
+        wait(200);
+        c.check("the number pad works too", opacity(window) == Some(179), format!(": {:?}", opacity(window)));
+        key(VK_RCONTROL, true);
+        for _ in 0..12 {
+            tap(less);
+        }
+        wait(200);
+        c.check("some of it always stays", opacity(window) == Some(51), format!(": {:?}", opacity(window)));
+        tap(VK_ESCAPE);
+        wait(200);
+        key(VK_RCONTROL, false);
+        c.check("Esc takes the changes back", opacity(window) == Some(179), format!(": {:?}", opacity(window)));
+        let saved = std::fs::read_to_string(&file).unwrap_or_default();
+        c.check("the file knows how it was", saved.contains("\"layered\": false"), format!(": {saved}"));
+        // As an app does that sets its style anew
+        // SAFETY: the window exists
+        unsafe {
+            let style = GetWindowLongW(window, GWL_EXSTYLE);
+            SetWindowLongW(window, GWL_EXSTYLE, style & !(WS_EX_LAYERED as i32));
+        }
+        wait(300);
+        c.check(
+            "it comes back when an app removes it",
+            opacity(window) == Some(179),
+            format!(": {:?}", opacity(window)),
+        );
+
+        hold_and_press(pin);
+        wait(300);
+        c.check("the window is solid once it is unpinned", opacity(window).is_none(), String::new());
+        hold_and_press(less);
+        wait(200);
+        c.check("and only a pinned one changes", opacity(window).is_none(), String::new());
+        key(VK_RCONTROL, true);
+        tap(pin);
+        tap(less);
+        key(VK_RCONTROL, false);
+        wait(300);
+        c.check(
+            "both keys can follow each other",
+            is_on_top(window) && opacity(window) == Some(230),
+            format!(": {:?}", opacity(window)),
+        );
+
         hold_and_press(pin);
         wait(300);
         c.check("the same key again unpins it", !is_on_top(window), String::new());
         c.check("and removes the border", has_border(window).is_none(), String::new());
         switch_to(other);
         c.check("then others can cover it", is_above(other, window), String::new());
+
+        switch_to(window);
+        hold_and_press(pin);
+        wait(200);
+        STUBBORN.store(window as isize, Ordering::SeqCst);
+        hold_and_press(pin);
+        wait(300);
+        c.check("it can be unpinned when Windows ignores the plain way", !is_on_top(window), String::new());
+        c.check("and is still in front", is_above(window, other) && front() == window, String::new());
+        STUBBORN.store(0, Ordering::SeqCst);
+        // SAFETY: the window exists
+        unsafe { SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+        hold_and_press(pin);
+        hold_and_press(pin);
+        wait(300);
+        c.check("nor does one stay that was on top before", !is_on_top(window), String::new());
+        switch_to(other);
+        c.check("others can cover it again", is_above(other, window), String::new());
 
         // A stashed window behind a pinned one that covers its edge
         hold_and_press(a);
@@ -1024,10 +1125,13 @@ mod windows {
         hold_and_press(pin);
         wait(300);
         c.check("one that was always on top can be pinned too", has_border(other) == Some(true), String::new());
+        hold_and_press(less);
+        wait(200);
+        c.check("and let something through", opacity(other) == Some(230), format!(": {:?}", opacity(other)));
         c.check("LoopWin quits", quit(&mut child), String::new());
         wait(200);
         c.check("which unpins the window", !is_on_top(window), String::new());
-        c.check("but leaves the other as it was", is_on_top(other), String::new());
+        c.check("but leaves the other as it was", is_on_top(other) && opacity(other).is_none(), String::new());
         // SAFETY: the windows exist
         unsafe { SetWindowPos(other, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
 
@@ -1037,6 +1141,11 @@ mod windows {
         wait(300);
         switch_to(other);
         c.check("it works again after a restart", is_on_top(window) && is_above(window, other), String::new());
+        switch_to(window);
+        hold_and_press(less);
+        wait(200);
+        c.check("see-through as well", opacity(window) == Some(230), format!(": {:?}", opacity(window)));
+        switch_to(other);
         let _ = child.kill();
         let _ = child.wait();
         let started = Instant::now();
@@ -1044,8 +1153,13 @@ mod windows {
             wait(50);
         }
         c.check("a crash unpins it too", !is_on_top(window), String::new());
+        c.check("and makes it solid", opacity(window).is_none(), format!(": {:?}", opacity(window)));
         wait(200);
-        c.check("behind the window in use", front() == other && is_above(other, window), String::new());
+        c.check(
+            "behind the window in use",
+            front() == other && is_above(other, window),
+            format!(": in use {}, behind {}", front() == other, is_above(other, window)),
+        );
         let saved = std::fs::read_to_string(&file).unwrap_or_default();
         c.check("and the file is empty", saved.contains("\"windows\": []"), format!(": {saved}"));
 

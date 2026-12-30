@@ -115,6 +115,18 @@ pub fn action(painter: &egui::Painter, area: Rect, action: &Action, ink: Color32
             painter.line_segment([p(-3.4, 0.0), p(3.4, 0.0)], pen);
             painter.line_segment([p(0.0, 0.0), p(0.0, 5.0)], Stroke::new(1.3, accent));
         }
+        MoreTransparent | LessTransparent => {
+            // A drop, empty or full
+            let drop: Vec<_> = (0..=20)
+                .map(|i| {
+                    let (sin, cos) = (-0.65 + (std::f32::consts::PI + 1.3) * i as f32 / 20.0).sin_cos();
+                    c + vec2(cos * 3.6, 1.4 + sin * 3.6)
+                })
+                .chain([c + vec2(0.0, -5.6)])
+                .collect();
+            let fill = if action.direction == LessTransparent { accent } else { Color32::TRANSPARENT };
+            painter.add(egui::Shape::convex_polygon(drop, fill, Stroke::new(1.3, accent)));
+        }
         Close => {
             painter.line_segment([c + vec2(-3.0, -3.0), c + vec2(3.0, 3.0)], pen);
             painter.line_segment([c + vec2(3.0, -3.0), c + vec2(-3.0, 3.0)], pen);

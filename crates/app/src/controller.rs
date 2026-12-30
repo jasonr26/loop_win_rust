@@ -167,6 +167,15 @@ struct Opened {
     /// When to show the menu if nothing is chosen before.
     show_at: Instant,
     scale: f64,
+    /// What Esc takes back, since the keys for opacity work right away.
+    before: Option<BeforeOpacity>,
+}
+
+struct BeforeOpacity {
+    window: HWND,
+    opacity: u8,
+    /// Those keys also pinned it.
+    pinned: bool,
 }
 
 /// A window that a person drags by its title bar.
@@ -365,9 +374,14 @@ impl App {
             }
             Event::Keybind { index, repeat, reverse } => {
                 let Some(o) = &mut self.open else { return };
+                let pins = o.session.action.as_ref().is_some_and(|a| a.direction == Pin);
                 let changed = o.session.press_keybind(index, repeat, reverse, &self.settings, &shared::history());
                 match &o.session.action {
                     Some(a) if changed && a.direction.moves_focus() => self.move_focus(),
+                    Some(a) if changed && a.direction.changes_opacity() => {
+                        let direction = a.direction;
+                        self.change_opacity_now(direction, pins, repeat);
+                    }
                     _ => self.refresh_look(),
                 }
             }
@@ -380,7 +394,13 @@ impl App {
             Event::Shortcut { index, repeat } => self.run_shortcut(index, repeat),
             Event::Commit => self.commit(),
             Event::Cancel => {
-                self.open = None;
+                if let Some(before) = self.open.take().and_then(|o| o.before) {
+                    if before.pinned {
+                        pin::toggle(before.window);
+                    } else {
+                        let _ = pin::set_opacity(before.window, before.opacity);
+                    }
+                }
                 self.overlay.hide();
             }
             // Already taken care of where they come from
@@ -441,6 +461,7 @@ impl App {
             origin: (x, y),
             show_at: Instant::now() + Duration::from_millis(delay),
             scale: pointer_screen.scale,
+            before: None,
         });
         self.overlay.begin(&settings, pointer_screen.scale);
         self.refresh_look();
@@ -463,7 +484,33 @@ impl App {
     fn commit(&mut self) {
         let Some(o) = self.open.take() else { return };
         self.overlay.hide();
-        self.place(&o.session);
+        let done =
+            o.session.slot().is_none() && o.session.action.as_ref().is_some_and(|a| a.direction.changes_opacity());
+        if !done {
+            self.place(&o.session);
+        }
+    }
+
+    /// A key for that works at once, and again while it is held, so that a person sees what they get.
+    fn change_opacity_now(&mut self, direction: Direction, pins: bool, repeat: bool) {
+        let Some(o) = &mut self.open else { return };
+        if let Some(window) = o.session.window.as_ref().map(|w| w.id as HWND) {
+            // The key to pin came right before this one, and would only work after letting go
+            let pinned = pins && !pin::contains(window as isize) && {
+                self.stash.start_guard();
+                pin::toggle(window)
+            };
+            if pinned {
+                shared::count(Pin);
+            }
+            if o.before.is_none()
+                && let Some(opacity) = pin::opacity(window as isize)
+            {
+                o.before = Some(BeforeOpacity { window, opacity, pinned });
+            }
+            change_opacity(window, direction, repeat);
+        }
+        self.refresh_look();
     }
 
     /// Does what was chosen.
@@ -487,6 +534,10 @@ impl App {
             if pin::toggle(window.id as HWND) {
                 shared::count(Pin);
             }
+            return;
+        }
+        if action.direction.changes_opacity() {
+            change_opacity(window.id as HWND, action.direction, false);
             return;
         }
         if action.direction.moves_focus() {
@@ -527,7 +578,7 @@ impl App {
     fn run_shortcut(&mut self, index: usize, repeat: bool) {
         let settings = shared::settings();
         let Some(action) = settings.shortcuts.get(index).map(|k| &k.action) else { return };
-        if !repeat || action.direction.is_incremental() {
+        if !repeat || action.direction.repeats() {
             self.run_action(action);
         }
     }
@@ -762,6 +813,14 @@ fn is_excluded(window: HWND, settings: &Settings) -> bool {
             .is_some_and(|name| settings.excluded_apps.iter().any(|a| a.trim().eq_ignore_ascii_case(&name)))
 }
 
+fn change_opacity(window: HWND, direction: Direction, repeat: bool) {
+    match pin::change_opacity(window, direction == MoreTransparent) {
+        Ok(()) if !repeat => shared::count(direction),
+        Err(problem) if !repeat => shared::notify(t(problem)),
+        _ => {}
+    }
+}
+
 fn neighbor(window: HWND, side: Direction) -> Option<HWND> {
     let frame = |w: HWND| win::from_rect(win::visible_rect(w));
     let others = win::ordinary_windows().into_iter().filter(|&w| w != window && !stash::contains(w));
@@ -782,6 +841,10 @@ pub fn look(s: &Session, origin: (i32, i32), scale: f64, settings: &Settings) ->
         _ if s.window.is_none() && s.again.is_none() => Icon::Warning,
         None | Some(NoAction) => Icon::None,
         Some(Pin) => Icon::Pin { takes_off: s.window.as_ref().is_some_and(|w| pin::contains(w.id)) },
+        Some(MoreTransparent | LessTransparent) => {
+            let opacity = s.window.as_ref().and_then(|w| pin::opacity(w.id));
+            opacity.map_or(Icon::Warning, |o| Icon::Opacity(f64::from(o) / 100.0))
+        }
         Some(Minimize | MinimizeOthers) => Icon::Minimize,
         Some(Close) => Icon::Close,
         Some(d @ (StashLeft | StashRight | StashBottom)) => angle_of(&d.into(), None).map_or(Icon::None, Icon::Arrow),

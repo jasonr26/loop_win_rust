@@ -396,7 +396,9 @@ impl Machine {
     }
 
     fn keybind_for(&self, held: &BTreeSet<Key>) -> Option<usize> {
-        self.keybinds.iter().position(|k| k.matches(held))
+        let find = |held: &BTreeSet<Key>| self.keybinds.iter().position(|k| k.matches(held));
+        // Plus and minus are also on the number pad, and some keyboards have a minus of their own only there
+        find(held).or_else(|| find(&held.iter().map(|k| k.off_the_number_pad()).collect()))
     }
 
     pub fn key_up(&mut self, key: Key, now: u64) -> bool {

@@ -47,6 +47,8 @@ pub enum Icon {
     Pin {
         takes_off: bool,
     },
+    /// How opaque a window is, from 0 to 1.
+    Opacity(f64),
     /// Degrees clockwise from up.
     Arrow(f64),
     /// There is no window to move.
@@ -289,6 +291,15 @@ fn icon(p: &mut Pixel, x: f64, y: f64, ring: &Ring, base: [f64; 3], solid: f64) 
                 fill(line - 2.6, base, 1.0);
                 fill(stroke(line), ink, 1.0);
             }
+        }
+        Icon::Opacity(part) => {
+            // A drop that is as full as the window is opaque
+            let round = x.hypot(y - 2.0) - 7.5;
+            let (px, py) = (x.abs(), y);
+            let tip = (px * 0.8 - (py + 10.5) * 0.6).max(py - 2.0 + 1.0);
+            let drop = if py < -2.5 { tip } else { round };
+            fill(drop.max(9.5 - 19.0 * part - y), accent, 1.0);
+            fill((drop - 0.6).abs() - 0.7, ink, 1.0);
         }
         Icon::Arrow(degrees) => {
             let (sin, cos) = degrees.to_radians().sin_cos();

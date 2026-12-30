@@ -124,6 +124,7 @@ stash.back.many = 全部取回
 pin.intro = 讓視窗一直顯示在最前面，適合看影片、開會或做筆記。
 pin.press.note = 按住觸發鍵，再按下方的按鍵。按一下該按鍵即可變更設定。
 pin.same-key.does = 取消置頂
+pin.opacity.note = 立即生效，按住不放可連續調整。= 就是加號所在的鍵，也可以用數字鍵盤的加減鍵。取消置頂後，視窗恢復原狀。
 pin.border.note = 置頂後，視窗框線會使用輔色。設為 0 可隱藏框線。
 
 # ---- 拖曳分屏
@@ -270,6 +271,9 @@ guide.back.all = 取回所有收起的視窗
 guide.pin.note = 按住觸發鍵，按一下對應的按鍵，再放開觸發鍵。視窗會一直顯示在最前面。
 guide.pin.key = 置頂或取消置頂
 guide.pin.1 = 置頂的視窗帶有輔色框線。
+guide.pin.opacity = 還可以讓置頂視窗透出後面的內容：
+guide.pin.more = 更透明
+guide.pin.less = 更不透明
 guide.pin.2 = 收起的視窗也可以置頂，滑出時會顯示在最前面。
 guide.drag.off = 預設關閉。
 guide.drag = 把視窗拖到邊緣
@@ -373,7 +377,10 @@ notice.no-keyboard = Windows 不允許 LoopWin 偵測按鍵。請嘗試重新啟
 notice.not-responding = 那個視窗沒有回應，因此未做變更。
 notice.administrator = 該視窗正以系統管理員身分執行。LoopWin 也必須以系統管理員身分執行，才能操作該視窗。
 notice.no-program = LoopWin 無法從 Windows 取得該視窗所屬的程式，因此無法收起視窗。
-notice.pin-not-saved = 視窗沒有置頂，因為 LoopWin 無法儲存之後取消置頂所需的記錄。
+notice.pin-not-saved = 視窗沒有變更，因為 LoopWin 無法儲存之後還原視窗所需的記錄。
+notice.still-on-top = Windows 沒有讓 LoopWin 取消這個視窗的置頂。關閉後重新開啟，即可恢復正常。
+notice.opacity-not-pinned = 只有置頂的視窗可以調整透明度，請先置頂。
+notice.opacity-refused = 該應用程式不允許 LoopWin 調整視窗的透明度。
 notice.stash-not-saved = 視窗沒有收起，因為 LoopWin 無法儲存它原來的位置。
 
 # ---- 終端機中的指令。指令本身在所有語言中都相同。
@@ -422,6 +429,8 @@ action.FillAvailableSpace = 填滿可用空間
 action.Center = 置中
 action.RaisedCenter = 置中偏上
 action.Pin = 置頂或取消置頂
+action.MoreTransparent = 讓置頂視窗更透明
+action.LessTransparent = 讓置頂視窗更不透明
 action.Minimize = 最小化
 action.MinimizeOthers = 最小化其他視窗
 action.Close = 關閉

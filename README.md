@@ -64,6 +64,7 @@ keyboard, **Right Ctrl** is ready to use.
 | See a stashed window | Point at its strip |
 | Bring it back for good | Point at its strip, then hold **Right Ctrl** and press **W** |
 | Pin a window on top, or unpin it | Hold **Right Ctrl**, press **T**, let go |
+| See through a pinned window | Hold **Right Ctrl**, press **-** for more or **+** for less |
 | Undo | Hold **Right Ctrl**, press **Z**, let go |
 
 ## Snap
@@ -92,6 +93,7 @@ You can also hold **Right Ctrl**, then move the mouse or press a key, and let go
 | W | Bring a stashed window back |
 | Shift + W | Bring all stashed windows back |
 | T | [Pin](#pin) the window on top, or unpin it |
+| - or + | Make a pinned window more or less transparent |
 | Right click or Esc | Close the ring and leave the window alone |
 
 Under **Snap** you can change what each side does. The keys are under **Keyboard shortcuts**.
@@ -142,6 +144,8 @@ Pin uses the same triggers as Snap and Stash. Hold **Right Ctrl** and press **T*
 front of all others. The same keys again unpin it.
 
 - A border in your accent color shows which windows are pinned. Change its width under **Pin**, or set it to 0 to hide it.
+- Hold **Right Ctrl** and press **-** to let what is behind a pinned window show through, and **+** (the **=** key) to make it
+  more solid. This works right away, and also with the number pad. Unpinning makes the window solid again.
 - You can pin several windows, and still move, snap and stash them.
 - The strips of stashed windows stay in front of pinned ones, so you can always reach them. A stashed window also slides out in
   front of them.
@@ -183,6 +187,7 @@ loopwin run left-half
 | `loopwin run left-half` | Places the window in use |
 | `loopwin run left-half left-third` | Goes through the sizes, one each time |
 | `loopwin run pin` | Pins the window in use, or unpins it |
+| `loopwin run more-transparent` | Makes the window in use more transparent, if it is pinned |
 | `loopwin list` | Shows everything that `run` can do |
 | `loopwin settings` | Opens the settings |
 | `loopwin pause`, `loopwin resume` | Stops listening to the triggers and shortcuts, and starts again |
@@ -199,7 +204,8 @@ LoopWin isn't running or doesn't answer.
   As with any website, GitHub sees your internet address.
 - It doesn't store or log what you type.
 - For stashed windows, it keeps the name of the program and the window's place in a file on your PC, to bring them back.
-- For pinned windows, it keeps two numbers that Windows gives the window and its program, to unpin them after a crash.
+- For pinned windows, it keeps two numbers that Windows gives the window and its program, and whether the window was on top or
+  see-through before, to undo that after a crash.
 - It counts how often you use each action, which you can see under **About**. The count stays on your PC.
 - For the frosted glass, it takes a small, blurred picture of the screen when the ring opens. The picture is never saved,
   and is gone when the ring closes. You can turn the glass off under **Appearance**.
@@ -209,6 +215,7 @@ LoopWin isn't running or doesn't answer.
 
 - The strip of a stashed window lies in front of other windows, also of a maximized one, so it can cover a scroll bar
   there. It hides while a game or a video fills the screen.
+- A few apps don't let LoopWin make their windows transparent.
 - A few apps decide for themselves whether they stay on top. If one insists, LoopWin gives up and unpins it.
 - To move or pin an app that runs as administrator, LoopWin has to run as administrator too.
 - Some apps can't get as small as the preview shows.

@@ -27,6 +27,8 @@ directions! {
         Center,
         RaisedCenter,
         Pin,
+        MoreTransparent,
+        LessTransparent,
         Minimize,
         MinimizeOthers,
         Close,
@@ -194,9 +196,20 @@ impl Direction {
             )
     }
 
+    /// Whether it changes how much shows through a pinned window.
+    pub fn changes_opacity(self) -> bool {
+        matches!(self, MoreTransparent | LessTransparent)
+    }
+
+    /// Whether holding its key down does it again and again.
+    pub fn repeats(self) -> bool {
+        self.is_incremental() || self.changes_opacity()
+    }
+
     /// Whether it puts the window somewhere that can be previewed.
     pub fn has_frame(self) -> bool {
         !(matches!(self, NoAction | Pin | Minimize | MinimizeOthers | Close | Cycle | UnstashAll)
+            || self.changes_opacity()
             || self.switches_screen()
             || self.moves_focus())
     }

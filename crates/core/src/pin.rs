@@ -20,6 +20,37 @@ pub struct Pinned {
     pub id: WindowId,
     /// Windows uses the numbers of closed windows again.
     pub process: u32,
+    /// It was on top before, so it stays there afterwards.
+    #[serde(default)]
+    pub stays_on_top: bool,
+    /// How it was before LoopWin let something show through.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own: Option<Own>,
+}
+
+/// What an app itself set about how much shows through its window, in the words of Windows.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Own {
+    /// Without this, Windows ignores the others.
+    pub layered: bool,
+    pub alpha: u8,
+    pub color_key: u32,
+    pub flags: u32,
+}
+
+/// In percent. A window that is even harder to see would only get lost.
+pub const LEAST_OPACITY: u8 = 20;
+const OPACITY_STEP: u8 = 10;
+
+/// The opacity one step further.
+pub fn next_opacity(now: u8, more_transparent: bool) -> u8 {
+    let next = if more_transparent { now.saturating_sub(OPACITY_STEP) } else { now.saturating_add(OPACITY_STEP) };
+    next.clamp(LEAST_OPACITY, 100)
+}
+
+/// What Windows has to use for an opacity in percent, for a window that may let something through by itself.
+pub fn alpha(own: u8, opacity: u8) -> u8 {
+    ((u32::from(own) * u32::from(opacity) + 50) / 100) as u8
 }
 
 /// The windows to take down again if LoopWin crashes.

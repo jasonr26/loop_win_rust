@@ -104,6 +104,8 @@ pub struct Settings {
     pub pin_border: f64,
     /// The same as `has_stash_keys`, for the key that pins.
     pub has_pin_key: bool,
+    /// And for those that change how much shows through a pinned window.
+    pub has_opacity_keys: bool,
     pub step_size: f64,
     pub window_gap: f64,
     pub screen_gap: f64,
@@ -175,6 +177,7 @@ pub fn default_keybinds() -> Vec<Keybind> {
     .into_iter()
     .chain(stash_keybinds())
     .chain([pin_keybind()])
+    .chain(opacity_keybinds())
     .collect()
 }
 
@@ -186,6 +189,11 @@ fn stash_keybinds() -> [Keybind; 5] {
 
 fn pin_keybind() -> Keybind {
     Keybind { keys: "T".into(), action: Pin.into() }
+}
+
+fn opacity_keybinds() -> [Keybind; 2] {
+    [("-", MoreTransparent), ("=", LessTransparent)]
+        .map(|(keys, direction)| Keybind { keys: keys.into(), action: direction.into() })
 }
 
 /// Settings that go back to their defaults together. Each page has one, and the triggers, which are on several pages,
@@ -220,7 +228,8 @@ pub fn suggested_shortcuts() -> Vec<Keybind> {
     let same_with_more_keys = |k: &Keybind| Keybind { keys: format!("Ctrl + Alt + {}", k.keys), ..k.clone() };
     default_keybinds()
         .iter()
-        .filter(|k| !k.keys.contains('+') && !stash_keybinds().contains(k) && **k != pin_keybind())
+        .filter(|k| !k.keys.contains('+') && !stash_keybinds().contains(k))
+        .filter(|k| **k != pin_keybind() && !opacity_keybinds().contains(k))
         .map(same_with_more_keys)
         .collect()
 }
@@ -255,6 +264,7 @@ impl Default for Settings {
             stash_returns_home: false,
             pin_border: 3.0,
             has_pin_key: true,
+            has_opacity_keys: true,
             step_size: 20.0,
             window_gap: 0.0,
             screen_gap: 0.0,
@@ -328,7 +338,9 @@ impl Settings {
                 show_preview preview_padding preview_corner_radius preview_border preview_fill
                 window_gap screen_gap animation glide
             ),
-            Part::Keyboard => copy!(shift_reverses_cycles step_size keybinds shortcuts has_stash_keys has_pin_key),
+            Part::Keyboard => {
+                copy!(shift_reverses_cycles step_size keybinds shortcuts has_stash_keys has_pin_key has_opacity_keys)
+            }
         }
     }
 
@@ -368,6 +380,9 @@ impl Settings {
         }
         if is_older_than("has_pin_key") {
             new_keys.push(pin_keybind());
+        }
+        if is_older_than("has_opacity_keys") {
+            new_keys.extend(opacity_keybinds());
         }
         let mut s: Settings = serde_json::from_value(json)?;
         s.normalize();

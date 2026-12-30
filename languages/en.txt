@@ -128,6 +128,7 @@ stash.back.many = Bring them back
 pin.intro = Keep a window in front of all others, such as a video, a call or your notes.
 pin.press.note = Keep holding the trigger and press the key. Click it to change it.
 pin.same-key.does = Unpin the window
+pin.opacity.note = This changes right away. Keep the key down for more. = is the key with the plus sign, and the number pad works too. Unpinning turns it off.
 pin.border.note = The line around a pinned window, in your accent color. 0 hides it.
 
 # ---- Drag
@@ -274,6 +275,9 @@ guide.back.all = Bring all stashed windows back
 guide.pin.note = Hold, press a key, let go. The window stays in front of all others.
 guide.pin.key = Pin or unpin the window
 guide.pin.1 = A border in your accent color shows that a window is pinned.
+guide.pin.opacity = Let what is behind a pinned window show through:
+guide.pin.more = More transparent
+guide.pin.less = Less transparent
 guide.pin.2 = A stashed window can be pinned too. It then slides out in front of everything.
 guide.drag.off = Off at first.
 guide.drag = Drag a window to an edge
@@ -377,7 +381,10 @@ notice.no-keyboard = Windows didn't let LoopWin listen to the keyboard. Try star
 notice.not-responding = That window isn't responding, so nothing was changed.
 notice.administrator = That window runs as administrator, so LoopWin can only change it if it does too.
 notice.no-program = That window can't be stashed, because Windows doesn't tell which program it belongs to.
-notice.pin-not-saved = The window wasn't pinned, because LoopWin couldn't save a note to unpin it later.
+notice.pin-not-saved = The window stays as it is, because LoopWin couldn't save a note to undo the change later.
+notice.still-on-top = Windows didn't let LoopWin unpin that window. Close and reopen it to get it back to normal.
+notice.opacity-not-pinned = Only a pinned window can be transparent. Pin it first.
+notice.opacity-refused = This app doesn't let LoopWin make its window transparent.
 notice.stash-not-saved = The window wasn't stashed, because LoopWin couldn't save where it belongs.
 
 # ---- Commands in a terminal. The commands themselves are the same in every language.
@@ -426,6 +433,8 @@ action.FillAvailableSpace = Fill available space
 action.Center = Center
 action.RaisedCenter = Center, slightly raised
 action.Pin = Pin or unpin
+action.MoreTransparent = Pinned: more transparent
+action.LessTransparent = Pinned: less transparent
 action.Minimize = Minimize
 action.MinimizeOthers = Minimize other windows
 action.Close = Close

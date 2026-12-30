@@ -6,6 +6,8 @@ fill-available-space
 center
 raised-center
 pin
+more-transparent
+less-transparent
 minimize
 minimize-others
 close

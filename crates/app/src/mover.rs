@@ -16,7 +16,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
 use crate::motion::{between, ease};
 use crate::shared::{self, lock};
-use crate::{cover, mark, stash, win};
+use crate::{cover, mark, pin, stash, win};
 
 pub struct Job {
     pub window: WindowId,
@@ -169,15 +169,21 @@ pub fn settle() {
     HURRY.store(false, Ordering::Release);
 }
 
-/// Brings a window to the front.
-pub fn focus(window: HWND) {
-    // SAFETY: the pointer and size describe `nothing`, and a stale window handle only makes the calls fail
+/// Windows only lets the program that received the last input change which window is in front, so this sends some that
+/// does nothing.
+pub fn act_as_in_use() {
+    // SAFETY: the pointer and size describe `nothing`
     unsafe {
-        // Windows only lets the program that received the last input do this, so send some that does nothing
         let nothing = INPUT { r#type: INPUT_MOUSE, ..std::mem::zeroed() };
         SendInput(1, &nothing, size_of::<INPUT>() as i32);
-        SetForegroundWindow(window);
     }
+}
+
+/// Brings a window to the front.
+pub fn focus(window: HWND) {
+    act_as_in_use();
+    // SAFETY: a stale window handle only makes this fail
+    unsafe { SetForegroundWindow(window) };
 }
 
 /// Brings a window in front of the others, without the keyboard.
@@ -190,8 +196,12 @@ fn raise_with(window: HWND, more: SET_WINDOW_POS_FLAGS) {
     unsafe {
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | more;
         // Windows ignores a plain request to go to the front from a program that isn't in use
-        for place in if win::is_on_top(window) { &[HWND_TOPMOST][..] } else { &[HWND_TOPMOST, HWND_NOTOPMOST] } {
+        let was_on_top = win::is_on_top(window);
+        for place in if was_on_top { &[HWND_TOPMOST][..] } else { &[HWND_TOPMOST, HWND_NOTOPMOST] } {
             SetWindowPos(window, *place, 0, 0, 0, 0, flags);
+        }
+        if !was_on_top {
+            pin::watch_released(window);
         }
     }
 }

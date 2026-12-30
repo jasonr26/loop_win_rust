@@ -246,7 +246,7 @@ impl Session {
         history: &History,
     ) -> bool {
         let Some(keybind) = settings.keybinds.get(index) else { return false };
-        if repeat && !keybind.action.direction.is_incremental() {
+        if repeat && !keybind.action.direction.repeats() {
             return false;
         }
         let again = self.source == Some(Source::Keybind(index));
