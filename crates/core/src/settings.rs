@@ -276,7 +276,7 @@ impl Default for Settings {
             pin_transparency: 80.0,
             transparency_step: 5.0,
             pin_frosted: true,
-            frost: 20.0,
+            frost: 10.0,
             pin_solid_in_use: false,
             has_pin_key: true,
             has_opacity_keys: true,
