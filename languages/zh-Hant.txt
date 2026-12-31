@@ -131,8 +131,8 @@ pin.step = 每按一次的變化
 pin.now = 透明度 {percent}%
 pin.frosted = 透明視窗後面加毛玻璃
 pin.frosted.note = 後面的內容會變模糊，視窗裡的文字更容易看清楚。需要在 Windows 設定中開啟「透明效果」，省電模式下不會生效。
-pin.density = 毛玻璃濃度
-pin.density.note = 越濃，後面的內容越淡，文字越清楚。Windows 的模糊強度是固定的，這裡不會改變它。
+pin.frost = 毛玻璃程度
+pin.frost.note = 程度越低，後面的內容看得越清楚；越高，後面越模糊、越淡，視窗裡的文字也越清楚。
 pin.solid = 使用視窗時變為不透明
 pin.solid.note = 滑鼠游標在視窗上，或正在使用這個視窗時，視窗不透明；其他時候恢復透明。
 

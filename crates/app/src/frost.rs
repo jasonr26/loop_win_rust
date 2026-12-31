@@ -1,11 +1,12 @@
 //! Frosted glass behind transparent windows. What is behind them then shows as soft colors, and doesn't mix with their
 //! text.
 //!
-//! Each gets a window right behind it that only blurs what it covers. Windows does the blurring, but has no official way
-//! to ask for a plain blur. Without it, a window is simply transparent.
+//! Each gets a window right behind it that only blurs what it covers. If the compositor of Windows can't draw that, there
+//! is an older way that isn't official and always blurs a lot. Without both, a window is simply transparent.
 
 use std::collections::HashMap;
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use loopwin_core::geometry::Rect;
@@ -26,7 +27,9 @@ struct Glass {
     window: isize,
     frame: Rect,
     radius: f64,
-    tint: u32,
+    look: Look,
+    /// Drawn by the compositor.
+    composed: bool,
 }
 
 static GLASSES: LazyLock<Mutex<HashMap<WindowId, Glass>>> = LazyLock::new(Mutex::default);
@@ -41,17 +44,33 @@ pub fn is_possible() -> bool {
     SET_ATTRIBUTE.is_some() && !saves_power && !is_remote && win::allows_transparency()
 }
 
-/// The filling of glass, for a density from 0 to 1.
-pub fn tint(color: [u8; 3], density: f64) -> u32 {
-    let [r, g, b] = color.map(|c| (f64::from(c) * density).round() as u32);
-    ((density * 255.0).round() as u32) << 24 | r << 16 | g << 8 | b
+/// What glass looks like.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Look {
+    /// How far colors run into each other, in pixels.
+    blur: f64,
+    /// It is filled with this color, up to an opacity from 0 to 1.
+    color: [u8; 3],
+    density: f64,
+}
+
+impl Look {
+    /// For an amount from 0 to 1. More of it first only blurs more, and later also hides more.
+    pub fn new(amount: f64, color: [u8; 3], scale: f64) -> Self {
+        const FILLS_FROM: f64 = 0.6;
+        const MOST_BLUR: f64 = 30.0;
+        // Even little blur changes much, so it grows slowly at first
+        let blur = (amount / FILLS_FROM).min(1.0).powf(1.5) * MOST_BLUR * scale;
+        let density = (amount - FILLS_FROM).max(0.0) / (1.0 - FILLS_FROM) * 0.9;
+        Self { blur, color, density }
+    }
 }
 
 /// Puts glass behind a window that is at `frame`, or takes it along. The radius is that of the corners at 100% scale.
-pub fn show(id: WindowId, frame: &Rect, radius: f64, tint: u32) {
+pub fn show(id: WindowId, frame: &Rect, radius: f64, look: Look) {
     let frame = Rect { x: frame.x.round(), y: frame.y.round(), w: frame.w.round(), h: frame.h.round() };
     let known = lock(&GLASSES).get(&id).copied();
-    let glass = known.map_or_else(make, |g| g.window as HWND);
+    let (glass, composed) = known.map_or_else(make, |g| (g.window as HWND, g.composed));
     if glass.is_null() {
         return;
     }
@@ -63,8 +82,13 @@ pub fn show(id: WindowId, frame: &Rect, radius: f64, tint: u32) {
         };
         set(glass, DWMWA_WINDOW_CORNER_PREFERENCE, corners as u32);
     }
-    if known.map_or(0, |g| g.tint) != tint {
-        cover::tint(glass, tint);
+    if known.is_none_or(|g| g.look != look) {
+        if composed {
+            cover::frost(glass, look.blur, look.color, look.density);
+        } else {
+            let [r, g, b] = look.color.map(|c| (f64::from(c) * look.density).round() as u8);
+            cover::tint(glass, u32::from_be_bytes([(look.density * 255.0).round() as u8, r, g, b]));
+        }
     }
     // SAFETY: a stale handle only makes these calls fail
     unsafe {
@@ -76,7 +100,7 @@ pub fn show(id: WindowId, frame: &Rect, radius: f64, tint: u32) {
             SetWindowPos(glass, id as HWND, x, y, w, h, flags);
         }
     }
-    lock(&GLASSES).insert(id, Glass { window: glass as isize, frame, radius, tint });
+    lock(&GLASSES).insert(id, Glass { window: glass as isize, frame, radius, look, composed });
 }
 
 pub fn remove(id: WindowId) {
@@ -86,13 +110,25 @@ pub fn remove(id: WindowId) {
     }
 }
 
-fn make() -> HWND {
-    let window = cover::make_glass();
-    if !window.is_null() {
-        set(window, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
+/// Also says whether the compositor draws it.
+fn make() -> (HWND, bool) {
+    static CAN_COMPOSE: AtomicBool = AtomicBool::new(true);
+    let mut window = std::ptr::null_mut();
+    if CAN_COMPOSE.load(Ordering::Relaxed) {
+        window = cover::make_glass(true);
+        if !window.is_null() && !cover::compose(window) {
+            CAN_COMPOSE.store(false, Ordering::Relaxed);
+            cover::close(window);
+            window = std::ptr::null_mut();
+        }
+    }
+    let composed = !window.is_null();
+    if !composed {
+        window = cover::make_glass(false);
         blur(window);
     }
-    window
+    set(window, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
+    (window, composed)
 }
 
 fn set(window: HWND, attribute: DWMWINDOWATTRIBUTE, value: u32) {

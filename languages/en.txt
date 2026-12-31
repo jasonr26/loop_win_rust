@@ -135,8 +135,8 @@ pin.step = Change with each press
 pin.now = Transparency {percent}%
 pin.frosted = Frosted glass behind transparent windows
 pin.frosted.note = Blurs what is behind them, so that their text stays easy to read. Windows does this only while its own "Transparency effects" are on and the battery saver is off.
-pin.density = Density of the glass
-pin.density.note = More of it hides more of what is behind the window, so that text is easier to read. The blur itself always stays the same, since Windows has no setting for that.
+pin.frost = How frosted it is
+pin.frost.note = With less, you see more of what is behind the window. With more, that gets blurrier and paler, and the text in the window easier to read.
 pin.solid = Solid while I use the window
 pin.solid.note = While the pointer is on it or it is the window in use. Otherwise it is transparent.
 

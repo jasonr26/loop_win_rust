@@ -6,7 +6,7 @@ Each release takes its notes from here. Lines aren't wrapped, because GitHub wou
 
 - **Pin.** Keep a window in front of all others, such as a video, a call or your notes. While you hold **Right Ctrl**, or while the ring is open, press **T** to pin the window, and the same again to unpin it. A border in your accent color shows which windows are pinned. You can still move, snap and stash them. If you already use **T** for something else, that stays, and you can choose another key.
 - **Transparency.** Let what is behind a pinned window show through. Hold **Right Ctrl** and press **-** for more, or **+** for less. It changes right away, a label shows how transparent the window is, and **Esc** takes it back. You can set how transparent a window can get, and how much each press changes. Unpinning the window makes it solid again.
-- **Easy to read.** What is behind a transparent window is blurred, like frosted glass, and you can set how dense that is. A transparent window can also turn solid while you use it.
+- **Easy to read.** What is behind a transparent window is blurred, like frosted glass, and you can set how much. A transparent window can also turn solid while you use it.
 - **Settings for it** are on the new page **Pin**, with the keys, the width of the border and the limits for transparency. Pin can also be on a side of the ring, have a shortcut of its own, or run as the command `loopwin run pin`. The Guide shows how it works.
 - **Together with Stash.** The strips of stashed windows stay in front of pinned windows, so you can always reach them. A stashed window slides out in front of them too.
 - **Nothing stays pinned by accident.** When you quit LoopWin, or if it crashes, all windows it pinned go back to normal.

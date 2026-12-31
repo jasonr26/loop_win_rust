@@ -108,8 +108,8 @@ pub struct Settings {
     pub transparency_step: f64,
     /// Blurs what is behind a transparent window.
     pub pin_frosted: bool,
-    /// How much of a color that glass has, in percent. 0 only blurs.
-    pub frost_density: f64,
+    /// How frosted that is, in percent.
+    pub frost: f64,
     /// Shows a transparent window solid while it is in use or under the pointer.
     pub pin_solid_in_use: bool,
     /// The same as `has_stash_keys`, for the key that pins.
@@ -276,7 +276,7 @@ impl Default for Settings {
             pin_transparency: 80.0,
             transparency_step: 5.0,
             pin_frosted: true,
-            frost_density: 0.0,
+            frost: 20.0,
             pin_solid_in_use: false,
             has_pin_key: true,
             has_opacity_keys: true,
@@ -321,7 +321,7 @@ impl Settings {
         self.stash_border = self.stash_border.clamp(0.0, 10.0);
         self.pin_border = self.pin_border.clamp(0.0, 10.0);
         self.pin_transparency = self.pin_transparency.clamp(10.0, 90.0);
-        self.frost_density = self.frost_density.clamp(0.0, 90.0);
+        self.frost = self.frost.clamp(0.0, 100.0);
         self.transparency_step = self.transparency_step.clamp(1.0, 50.0);
         self.window_gap = self.window_gap.clamp(0.0, 200.0);
         self.screen_gap = self.screen_gap.clamp(0.0, 200.0);
@@ -349,7 +349,7 @@ impl Settings {
             ),
             Part::Stash => copy!(stash_strip stash_border stash_focus stash_outer_edge stash_returns_home),
             Part::Pin => {
-                copy!(pin_border pin_transparency transparency_step pin_frosted frost_density pin_solid_in_use)
+                copy!(pin_border pin_transparency transparency_step pin_frosted frost pin_solid_in_use)
             }
             Part::Drag => copy!(drag_to_snap windows_snaps_too restore_on_drag),
             Part::General => copy!(language ignore_fullscreen excluded_apps),

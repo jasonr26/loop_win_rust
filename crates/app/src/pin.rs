@@ -582,7 +582,7 @@ fn follow(id: WindowId, is_still: bool) {
     }
     if is_frosted {
         let radius = if maximized { 0.0 } else { win::corner_radius(window) };
-        frost::show(id, &frame, radius, frost::tint(p.color, settings.frost_density / 100.0));
+        frost::show(id, &frame, radius, frost::Look::new(settings.frost / 100.0, p.color, screen.scale));
     }
     if settings.pin_border <= 0.0 {
         return mark::remove(id);

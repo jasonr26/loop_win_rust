@@ -19,13 +19,15 @@ use windows_sys::Win32::UI::WindowsAndMessaging::*;
 use crate::overlay::create_bitmap;
 use crate::shared::lock;
 use crate::win::{self, wide};
-use crate::{accent, mark, shared};
+use crate::{accent, glass, mark, shared};
 
 const CLASS: &str = "LoopWinCover";
 /// Windows that clicks go through have nothing to do themselves. Their classes only tell them apart.
 const PASSIVE: [&str; 3] = ["LoopWinMark", "LoopWinLabel", "LoopWinGlass"];
 /// Asks the maker for a new window. With its extra styles, and which one of `PASSIVE` it is, from 1.
 const MAKE: u32 = WM_APP;
+const COMPOSE: u32 = WM_APP + 1;
+const FROST: u32 = WM_APP + 2;
 
 #[derive(Clone, Copy)]
 struct Cover {
@@ -109,9 +111,23 @@ pub fn make_label() -> HWND {
     make_passive(2, WS_EX_LAYERED)
 }
 
-/// A window that Windows can blur what is behind. It is filled evenly with the color in its user data, see [`tint`].
-pub fn make_glass() -> HWND {
-    make_passive(3, 0)
+/// A window that blurs what is behind it. The compositor draws it if that works, or else it is one that Windows has to
+/// be asked to blur, and is filled as [`tint`] says.
+pub fn make_glass(composed: bool) -> HWND {
+    make_passive(3, if composed { WS_EX_NOREDIRECTIONBITMAP } else { 0 })
+}
+
+/// Lets the compositor draw a window. Returns whether it can.
+pub fn compose(glass: HWND) -> bool {
+    // SAFETY: a stale handle only makes this fail
+    unsafe { SendMessageW(glass, COMPOSE, 0, 0) != 0 }
+}
+
+/// Changes what the compositor draws: a blur in pixels, and a filling with an opacity from 0 to 1.
+pub fn frost(glass: HWND, blur: f64, [r, g, b]: [u8; 3], density: f64) {
+    let color = u32::from_be_bytes([(density * 255.0).round() as u8, r, g, b]);
+    // SAFETY: a stale handle only makes this fail
+    unsafe { SendMessageW(glass, FROST, color as WPARAM, (blur * 100.0).round() as LPARAM) };
 }
 
 /// Fills glass with a color: alpha, red, green and blue, already multiplied by the alpha.
@@ -128,8 +144,20 @@ unsafe extern "system" fn glass_procedure(window: HWND, message: u32, w: WPARAM,
     const ROWS: i32 = 64;
     // SAFETY: called by Windows with valid arguments. The bitmap has as many pixels as are filled, and is released.
     unsafe {
-        if message != WM_ERASEBKGND {
-            return DefWindowProcW(window, message, w, l);
+        match message {
+            COMPOSE => return glass::start(window as isize).into(),
+            FROST => {
+                let [density, r, g, b] = (w as u32).to_be_bytes();
+                glass::set(window as isize, l as f32 / 100.0, [r, g, b], f32::from(density) / 255.0);
+                return 0;
+            }
+            WM_ERASEBKGND => {}
+            _ => {
+                if message == WM_DESTROY {
+                    glass::stop(window as isize);
+                }
+                return DefWindowProcW(window, message, w, l);
+            }
         }
         let mut area = RECT::default();
         GetClientRect(window, &mut area);
