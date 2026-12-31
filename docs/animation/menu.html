@@ -6,9 +6,9 @@
 <script>
 // Open this file in a browser to watch it, in another language with ?zh-Hans at the end of the address. make.mjs turns it
 // into docs/menu.gif and one for each other language.
-const LENGTH = 14.4;
+const LENGTH = 22.3;
 const W = 1200, H = 750, GAP = 10, STRIP = 20;
-const c = document.getElementById('c').getContext('2d', { willReadFrequently: true });
+let c = document.getElementById('c').getContext('2d', { willReadFrequently: true });
 const BLUE = '#4169e1', INK = '#1c1c28', LANGUAGE = location.search.slice(1);
 const FONT = `Inter, "Segoe UI", ${LANGUAGE === 'zh-Hant' ? '"Noto Sans CJK TC", "Microsoft JhengHei UI"' : '"Noto Sans CJK SC", "Microsoft YaHei UI"'}, sans-serif`;
 
@@ -24,19 +24,25 @@ const NOTES = [130, 90, 560, 400], PHOTOS = [470, 190, 640, 440];
 const LEFT = [GAP, GAP, W / 2 - 1.5 * GAP, H - 2 * GAP];
 const RIGHT = [W / 2 + GAP / 2, GAP, W / 2 - 1.5 * GAP, H - 2 * GAP];
 const HIDDEN = [W - STRIP, ...RIGHT.slice(1)], OUT = [W - RIGHT[2], ...RIGHT.slice(1)];
-const REST = [330, 640], FIRST = [410, 330], SECOND = [820, 500], THIRD = [430, 470];
+// For Pin: a small window in front of another, which then fills the screen
+const PINNED = [690, 70, 430, 400], BESIDE = [90, 90, 640, 500], FULL = [GAP, GAP, W - 2 * GAP, H - 2 * GAP];
+const REST = [330, 640], FIRST = [410, 330], SECOND = [820, 500], THIRD = [430, 470], FOURTH = [960, 250], MAXIMIZE = [BESIDE[0] + BESIDE[2] - 64, BESIDE[1] + 18];
 
 // What happens when, in seconds
-const T = { hold: 1.4, flick: 2.2, place: 3.2, press: 4.9, swing: 5.4, release: 6.2, ctrl: 7.4, stash: 8.1, point: 9.0, leave: 11.1, end: 12.9 };
+const T = { hold: 1.4, flick: 2.2, place: 3.2, press: 4.9, swing: 5.4, release: 6.2, ctrl: 7.4, stash: 8.1, point: 9.0, leave: 11.1,
+  arrange: 12.9, pinCtrl: 13.7, pin: 14.4, grow: 16.3, fadeCtrl: 17.9, fade: 18.5, faded: 19.6, end: 20.8 };
 
 const pointer = t => through(t, REST, [
   [0.4, 0.7, FIRST], [T.flick, 0.25, [FIRST[0] - 75, FIRST[1]]], [3.9, 0.7, SECOND],
   [T.swing, 0.25, [SECOND[0] + 75, SECOND[1]]], [T.release + 0.5, 0.5, THIRD],
-  [T.point, 0.6, [W - 15, 400]], [T.leave, 0.6, THIRD], [T.end, 0.7, REST]]);
-const notes = t => through(t, NOTES, [[T.place + 0.05, 0.35, LEFT], [T.end, 0.5, NOTES]]);
+  [T.point, 0.6, [W - 15, 400]], [T.leave, 0.6, THIRD],
+  [T.arrange, 0.6, FOURTH], [T.pin + 1.0, 0.7, MAXIMIZE], [T.grow + 0.5, 0.7, FOURTH], [T.end, 0.7, REST]]);
+const notes = t => through(t, NOTES, [[T.place + 0.05, 0.35, LEFT], [T.arrange, 0.5, PINNED], [T.end, 0.5, NOTES]]);
 const photos = t => through(t, PHOTOS, [
   [T.release + 0.05, 0.35, RIGHT], [T.stash + 0.05, 0.35, HIDDEN], [T.point + 0.65, 0.35, OUT],
-  [T.leave + 0.5, 0.35, HIDDEN], [T.end, 0.5, PHOTOS]]);
+  [T.leave + 0.5, 0.35, HIDDEN], [T.arrange, 0.5, BESIDE], [T.grow + 0.1, 0.35, FULL], [T.end, 0.5, PHOTOS]]);
+/** In percent. Each press changes it by 5. */
+const transparency = t => t > T.end ? 35 * (1 - during(t, T.end, T.end + 0.4)) : 5 * Math.ceil(7 * clamp((t - T.fade) / (T.faded - T.fade)));
 
 const CAPTIONS = [
   [1.0, T.flick - 0.05, 'Hold your trigger'],
@@ -45,13 +51,16 @@ const CAPTIONS = [
   [T.press - 0.3, T.swing - 0.05, 'Hold'],
   [T.swing - 0.05, T.release - 0.1, 'Flick'],
   [T.release - 0.1, 7.0, 'Let go'],
-  [T.ctrl - 0.3, T.point - 0.1, 'Stash a window at the edge', 'keys'],
+  [T.ctrl - 0.3, T.point - 0.1, 'Stash a window at the edge', { key: 'D', hold: T.ctrl, down: T.stash, up: T.stash + 0.2 }],
   [T.point - 0.1, T.leave - 0.1, 'Point at it, and it slides out', 'mouse'],
-  [T.leave - 0.1, T.end - 0.2, 'Move away, and it hides', 'mouse'],
+  [T.leave - 0.1, T.arrange - 0.2, 'Move away, and it hides', 'mouse'],
+  [T.pinCtrl - 0.4, T.pin + 0.9, 'Pin a window', { key: 'T', hold: T.pinCtrl, down: T.pin, up: T.pin + 0.2 }],
+  [T.pin + 0.9, T.fadeCtrl - 0.4, 'It stays in front of all others', 'mouse'],
+  [T.fadeCtrl - 0.4, T.end - 0.1, 'Make it transparent', { key: '−', hold: T.fadeCtrl, down: T.fade, up: T.faded }],
 ];
 
 // The function that is shown, above the captions
-const FUNCTIONS = [[1.0, 7.0, 'Snap'], [T.ctrl - 0.3, T.end - 0.2, 'Stash']];
+const FUNCTIONS = [[1.0, 7.0, 'Snap'], [T.ctrl - 0.3, T.arrange - 0.2, 'Stash'], [T.pinCtrl - 0.4, T.end - 0.1, 'Pin']];
 
 const WORDS = {
   'zh-Hans': {
@@ -65,6 +74,11 @@ const WORDS = {
     'Stash a window at the edge': '把窗口收到边缘',
     'Point at it, and it slides out': '指向它，窗口就滑出来',
     'Move away, and it hides': '移开，它又藏起来',
+    'Pin': '窗口置顶',
+    'Pin a window': '把窗口置顶',
+    'It stays in front of all others': '它一直在最前面',
+    'Make it transparent': '再让它变透明',
+    'Transparency': '透明度',
     'Right Ctrl': '右 Ctrl',
     'or': '或',
     'Photos': '照片',
@@ -95,6 +109,11 @@ const WORDS = {
     'Stash a window at the edge': '把視窗收到邊緣',
     'Point at it, and it slides out': '指向它，視窗就滑出來',
     'Move away, and it hides': '移開，它又藏起來',
+    'Pin': '視窗置頂',
+    'Pin a window': '把視窗置頂',
+    'It stays in front of all others': '它一直在最前面',
+    'Make it transparent': '再讓它變透明',
+    'Transparency': '透明度',
     'Right Ctrl': '右 Ctrl',
     'or': '或',
     'Photos': '相片',
@@ -198,6 +217,24 @@ function drawPhotos(f) {
   c.restore();
 }
 
+/** The pinned window, with its border and what shows through it. */
+function drawPinned(f, t) {
+  const [x, y, w, h] = f, through = transparency(t) / 100;
+  if (through > 0) {
+    const screen = c, behind = new OffscreenCanvas(W, H), own = new OffscreenCanvas(W, H);
+    behind.getContext('2d').drawImage(screen.canvas, 0, 0);
+    c = own.getContext('2d'); drawNotes(f); c = screen;
+    // Lightly frosted
+    c.save(); c.beginPath(); c.roundRect(x, y, w, h, 7); c.clip();
+    c.filter = 'blur(3px)'; c.drawImage(behind, 0, 0); c.restore();
+    c.save(); c.globalAlpha = 1 - through; c.drawImage(own, 0, 0); c.restore();
+  } else {
+    drawNotes(f);
+  }
+  c.save(); c.globalAlpha = during(t, T.pin + .05, T.pin + .2) - during(t, T.end, T.end + .2);
+  box(x - 2, y - 2, w + 4, h + 4, 9, null, BLUE, 5); c.restore();
+}
+
 /** The frosted preview of where the window lands. */
 function preview([x, y, w, h], shows) {
   if (shows <= 0) return;
@@ -214,7 +251,7 @@ function preview([x, y, w, h], shows) {
   box(x + 2, y + 2, w - 4, h - 4, 10, null, BLUE, 4);
   c.restore();
 }
-function menu([x, y], side, shows, stashes) {
+function menu([x, y], side, shows, icon) {
   if (shows <= 0) return;
   c.save(); c.globalAlpha = shows; c.translate(x, y); c.scale(.8 + .2 * shows, .8 + .2 * shows);
   c.lineWidth = 23; c.strokeStyle = '#fff';
@@ -223,14 +260,33 @@ function menu([x, y], side, shows, stashes) {
   if (side) {
     const middle = side === 'left' ? Math.PI : 0;
     c.strokeStyle = BLUE; c.beginPath(); c.arc(0, 0, 39, middle - .39, middle + .39); c.stroke();
-    if (stashes) {
+    if (icon === 'stash') {
       c.lineWidth = 3.5; c.lineCap = c.lineJoin = 'round'; c.strokeStyle = INK;
       c.beginPath(); c.moveTo(-10, 0); c.lineTo(10, 0); c.moveTo(3, -7); c.lineTo(10, 0); c.lineTo(3, 7); c.stroke();
     } else {
       box(-14, -10, 28, 20, 4, 'rgba(255,255,255,.85)', '#444', 2);
       box(side === 'left' ? -11 : 1, -7, 10, 14, 1.5, BLUE);
     }
+  } else if (icon === 'pin') {
+    c.save(); c.rotate(Math.PI / 5); c.fillStyle = BLUE;
+    box(-6, -13, 12, 4, 2, BLUE); c.fillRect(-4, -10, 8, 9); box(-8, -2, 16, 4, 2, BLUE);
+    c.fillRect(-1.2, 2, 2.4, 11); c.restore();
+  } else if (typeof icon === 'number') {
+    // A drop that empties
+    c.beginPath(); c.moveTo(0, -14); c.bezierCurveTo(4, -7, 10, -2, 10, 4); c.arc(0, 4, 10, 0, Math.PI); c.bezierCurveTo(-10, -2, -4, -7, 0, -14); c.closePath();
+    c.save(); c.clip(); c.fillStyle = BLUE; c.fillRect(-12, -14 + 28 * icon, 24, 30); c.restore();
+    c.lineWidth = 2; c.strokeStyle = BLUE; c.stroke();
   }
+  c.restore();
+}
+/** Says how transparent the window is, below the ring. */
+function label([x, y], t) {
+  const shows = during(t, T.fade, T.fade + .1) - during(t, T.end - .5, T.end - .3);
+  if (shows <= 0) return;
+  c.save(); c.globalAlpha = shows; c.font = `600 19px ${FONT}`;
+  const s = `${say('Transparency')} ${transparency(t)}%`, w = c.measureText(s).width + 36;
+  box(x - w / 2, y + 66, w, 44, 22, '#f9f9f9', 'rgba(0,0,0,.16)');
+  text(s, x - w / 2 + 18, y + 95, 19, '#1a1a1a', 600);
   c.restore();
 }
 /** A ring that spreads from the pointer when a button goes down. It stays while the button is held. */
@@ -274,7 +330,7 @@ function key(s, x, y, down) {
 function caption(t) {
   const now = CAPTIONS.find(([a, b]) => t >= a && t < b);
   if (!now) return;
-  const [a, b, words, shown] = now, keys = shown === 'keys', triggers = shown !== 'mouse';
+  const [a, b, words, shown] = now, keys = typeof shown === 'object' && shown, triggers = shown !== 'mouse';
   // Lines that follow each other stay in place
   const before = CAPTIONS.some(o => o[1] === a), after = CAPTIONS.some(o => o[0] === b);
   const shows = (before ? 1 : during(t, a, a + .2)) * (after ? 1 : 1 - during(t, b - .2, b));
@@ -282,8 +338,8 @@ function caption(t) {
   c.font = `600 25px ${FONT}`;
   const wide = c.measureText(say(words)).width;
   c.font = `600 19px ${FONT}`;
-  // The mouse, "or", Right Ctrl, and for Stash "+" and D
-  const [or, ctrl, d] = ['or', 'Right Ctrl', 'D'].map(s => c.measureText(say(s)).width);
+  // The mouse, "or", Right Ctrl, and for Stash and Pin "+" and a key
+  const [or, ctrl, d] = ['or', 'Right Ctrl', keys ? keys.key : ''].map(s => c.measureText(say(s)).width);
   const second = 22 + 42 + 14 + or + 14, plus = second + ctrl + 26 + 9, last = plus + 11 + 9;
   const left = !triggers ? 64 : keys ? last + d + 26 : second + ctrl + 26;
   const w = left + 22 + wide + 28, x = Math.round((W - w) / 2), y = H - 116;
@@ -291,10 +347,10 @@ function caption(t) {
   box(x, y, w, 86, 20, '#1b2140'); c.restore();
   mouse(x + 22, y + 12, (t >= T.hold && t < T.place) || (t >= T.press && t < T.release));
   if (triggers) text('or', x + 22 + 42 + 14, y + 49, 19, '#c3cae0', 600);
-  if (triggers) key('Right Ctrl', x + second, y + 22, keys && t >= T.ctrl && t < T.stash + .3);
+  if (triggers) key('Right Ctrl', x + second, y + 22, keys && t >= keys.hold && t < keys.up + .1);
   if (keys) {
     text('+', x + plus, y + 49, 19, '#c3cae0', 600);
-    key('D', x + last, y + 22, t >= T.stash - .05 && t < T.stash + .2);
+    key(keys.key, x + last, y + 22, t >= keys.down - .05 && t < keys.up);
   }
   text(words, x + left + 22, y + 52, 25, '#fff', 600);
   c.restore();
@@ -318,16 +374,20 @@ function draw(t) {
   wallpaper();
   // The window that was placed last is in front
   const [n, p] = [notes(t), photos(t)];
-  const order = t < T.press + .05 || t > T.end + .25 ? [() => drawPhotos(p), () => drawNotes(n)] : [() => drawNotes(n), () => drawPhotos(p)];
+  const order = t < T.press + .05 || t > T.arrange + .25 ? [() => drawPhotos(p), () => drawPinned(n, t)] : [() => drawNotes(n), () => drawPhotos(p)];
   order.forEach(f => f());
   const visible = (a, b) => during(t, a, a + .18) - during(t, b, b + .18);
   preview(LEFT, visible(T.flick + .12, T.place));
   preview(RIGHT, visible(T.swing + .12, T.release));
   menu(FIRST, t > T.flick + .12 ? 'left' : null, visible(T.hold + .1, T.place));
   menu(SECOND, t > T.swing + .12 ? 'right' : null, visible(T.press + .1, T.release));
-  menu(THIRD, t > T.stash ? 'right' : null, visible(T.ctrl + .05, T.stash + .3), true);
+  menu(THIRD, t > T.stash ? 'right' : null, visible(T.ctrl + .05, T.stash + .3), 'stash');
+  menu(FOURTH, null, visible(T.pinCtrl + .05, T.pin + .3), t > T.pin ? 'pin' : null);
+  menu(FOURTH, null, visible(T.fadeCtrl + .05, T.faded + .1), t > T.fade ? transparency(t) / 100 : null);
+  label(FOURTH, t);
   press(at, t, T.hold, T.place);
   press(at, t, T.press, T.release);
+  press(at, t, T.grow, T.grow + .1);
   arrow(at);
   caption(t);
   title(t);

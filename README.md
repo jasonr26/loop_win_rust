@@ -9,7 +9,7 @@
 LoopWin makes window management on Windows simple and elegant. Hold any mouse button or key, flick toward a side, and your
 window snaps into place. Inspired by [Loop](https://github.com/MrKai77/Loop) for macOS.
 
-![Holding a mouse button opens a ring, a flick picks a side, and letting go places the window there. This puts one window on the left half and another on the right. Then two keys stash the second one at the edge, where it slides out when the pointer touches it](docs/menu.gif)
+![Holding a mouse button opens a ring, a flick picks a side, and letting go places the window there. This puts one window on the left half and another on the right. Then two keys stash the second one at the edge, where it slides out when the pointer touches it. Last, two keys pin a small window, which stays in front while the other one fills the screen, and two more make it transparent](docs/menu.gif)
 
 ## What it does
 
