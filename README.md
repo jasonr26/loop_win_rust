@@ -148,7 +148,7 @@ front of all others. The same keys again unpin it.
   more solid. This works right away, and also with the number pad. Unpinning makes the window solid again. Under **Pin** you
   can set how transparent a window can get, and how much each press changes.
 - What is behind a transparent window is blurred, like frosted glass, so that the text in the window stays easy to read. Under
-  **Pin** you can turn that off, or have a transparent window turn solid while you use it.
+  **Pin** you can make the glass denser, turn it off, or have a transparent window turn solid while you use it.
 - You can pin several windows, and still move, snap and stash them.
 - The strips of stashed windows stay in front of pinned ones, so you can always reach them. A stashed window also slides out in
   front of them.

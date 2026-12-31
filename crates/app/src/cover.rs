@@ -16,6 +16,7 @@ use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+use crate::overlay::create_bitmap;
 use crate::shared::lock;
 use crate::win::{self, wide};
 use crate::{accent, mark, shared};
@@ -57,7 +58,8 @@ static MAKER: LazyLock<isize> = LazyLock::new(|| {
             RegisterClassW(&class);
             for name in PASSIVE {
                 let name = wide(name);
-                RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(DefWindowProcW), lpszClassName: name.as_ptr(), ..class });
+                let run = Some(if name == wide("LoopWinGlass") { glass_procedure } else { DefWindowProcW });
+                RegisterClassW(&WNDCLASSW { lpfnWndProc: run, lpszClassName: name.as_ptr(), ..class });
             }
             let _ = sender.send(make(HWND_MESSAGE, 0, CLASS) as isize);
             let mut message = MSG::default();
@@ -107,9 +109,46 @@ pub fn make_label() -> HWND {
     make_passive(2, WS_EX_LAYERED)
 }
 
-/// A window without a picture of its own. Only what Windows itself draws for it can be seen.
+/// A window that Windows can blur what is behind. It is filled evenly with the color in its user data, see [`tint`].
 pub fn make_glass() -> HWND {
     make_passive(3, 0)
+}
+
+/// Fills glass with a color: alpha, red, green and blue, already multiplied by the alpha.
+pub fn tint(glass: HWND, color: u32) {
+    // SAFETY: a stale handle only makes these calls fail
+    unsafe {
+        SetWindowLongPtrW(glass, GWLP_USERDATA, color as isize);
+        InvalidateRect(glass, std::ptr::null(), 1);
+    }
+}
+
+unsafe extern "system" fn glass_procedure(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    /// The usual ways to fill an area lose the alpha, but copying a picture keeps it.
+    const ROWS: i32 = 64;
+    // SAFETY: called by Windows with valid arguments. The bitmap has as many pixels as are filled, and is released.
+    unsafe {
+        if message != WM_ERASEBKGND {
+            return DefWindowProcW(window, message, w, l);
+        }
+        let mut area = RECT::default();
+        GetClientRect(window, &mut area);
+        let dc = CreateCompatibleDC(w as HDC);
+        if let Some((bitmap, pixels)) = create_bitmap(dc, area.right.max(1), ROWS) {
+            let previous = SelectObject(dc, bitmap);
+            let count = area.right.max(1) * ROWS;
+            std::slice::from_raw_parts_mut(pixels, count as usize)
+                .fill(GetWindowLongPtrW(window, GWLP_USERDATA) as u32);
+            GdiFlush();
+            for y in (0..area.bottom).step_by(ROWS as usize) {
+                BitBlt(w as HDC, 0, y, area.right, ROWS, dc, 0, 0, SRCCOPY);
+            }
+            SelectObject(dc, previous);
+            DeleteObject(bitmap);
+        }
+        DeleteDC(dc);
+        1
+    }
 }
 
 /// Closes a window that was made here, on its own thread.

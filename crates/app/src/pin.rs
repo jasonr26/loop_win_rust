@@ -12,9 +12,10 @@ use loopwin_core::pin::{File, Losses, Own, Pinned, alpha, inside_border, next_op
 use loopwin_core::session::WindowId;
 use loopwin_core::text::t;
 use windows_sys::Win32::Foundation::HWND;
-use windows_sys::Win32::Graphics::Gdi::{RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow};
+use windows_sys::Win32::Graphics::Gdi::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
+use crate::overlay::create_bitmap;
 use crate::shared::{self, lock};
 use crate::{cover, frost, label, mark, mover, stash, win};
 
@@ -35,6 +36,8 @@ struct Pin {
     /// What it has now. More while it is in use, if the person wants that.
     shown: u8,
     opacity_losses: Losses,
+    /// Most of the window has about this color, so glass behind it gets that too.
+    color: [u8; 3],
     /// Where it was the last time, with its invisible border. The same place again means that it stands still.
     seen_at: Option<Rect>,
     still: Option<Still>,
@@ -202,6 +205,7 @@ fn add(window: HWND, passing: bool) -> bool {
         opacity: 100,
         shown: 100,
         opacity_losses: Losses::default(),
+        color: [255; 3],
         seen_at: None,
         still: None,
     });
@@ -291,6 +295,9 @@ pub fn set_opacity(window: HWND, opacity: u8) -> Result<(), &'static str> {
         Some(own) => own,
         None => {
             let own = own_look(window).ok_or("notice.opacity-refused")?;
+            // Now nothing else shows through it yet
+            let color = main_color(window);
+            change(id, |p| p.color = color);
             // The file knows about it first
             change(id, |p| p.window.own = Some(own));
             if !save() {
@@ -312,6 +319,36 @@ pub fn set_opacity(window: HWND, opacity: u8) -> Result<(), &'static str> {
     }
     change(id, |p| (p.opacity, p.shown) = (opacity, opacity));
     Ok(())
+}
+
+/// The color that most of a window has on the screen now, which usually is its background.
+fn main_color(window: HWND) -> [u8; 3] {
+    const SIZE: i32 = 32;
+    let area = win::visible_rect(window);
+    let (w, h) = (area.right - area.left, area.bottom - area.top);
+    let mut color = if win::uses_dark_theme() { [32; 3] } else { [255; 3] };
+    // SAFETY: plain GDI calls. The bitmap has SIZE * SIZE pixels, and everything made here is released.
+    unsafe {
+        let screen = GetDC(std::ptr::null_mut());
+        let dc = CreateCompatibleDC(screen);
+        if let Some((bitmap, pixels)) = create_bitmap(dc, SIZE, SIZE) {
+            let previous = SelectObject(dc, bitmap);
+            SetStretchBltMode(dc, COLORONCOLOR);
+            if StretchBlt(dc, 0, 0, SIZE, SIZE, screen, area.left, area.top, w, h, SRCCOPY) != 0 {
+                GdiFlush();
+                let pixels = std::slice::from_raw_parts(pixels, (SIZE * SIZE) as usize);
+                color = [16, 8, 0].map(|shift| {
+                    let mut all: Vec<u8> = pixels.iter().map(|p| (p >> shift) as u8).collect();
+                    *all.select_nth_unstable(pixels.len() / 2).1
+                });
+            }
+            SelectObject(dc, previous);
+            DeleteObject(bitmap);
+        }
+        DeleteDC(dc);
+        ReleaseDC(std::ptr::null_mut(), screen);
+    }
+    color
 }
 
 fn is_layered(window: HWND) -> bool {
@@ -544,7 +581,8 @@ fn follow(id: WindowId, is_still: bool) {
         change(id, |p| p.still = Some(Still { frame, invisible, scale: screen.scale, maximized }));
     }
     if is_frosted {
-        frost::show(id, &frame, if maximized { 0.0 } else { win::corner_radius(window) });
+        let radius = if maximized { 0.0 } else { win::corner_radius(window) };
+        frost::show(id, &frame, radius, frost::tint(p.color, settings.frost_density / 100.0));
     }
     if settings.pin_border <= 0.0 {
         return mark::remove(id);

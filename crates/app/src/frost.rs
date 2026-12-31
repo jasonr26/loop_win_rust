@@ -26,6 +26,7 @@ struct Glass {
     window: isize,
     frame: Rect,
     radius: f64,
+    tint: u32,
 }
 
 static GLASSES: LazyLock<Mutex<HashMap<WindowId, Glass>>> = LazyLock::new(Mutex::default);
@@ -40,8 +41,14 @@ pub fn is_possible() -> bool {
     SET_ATTRIBUTE.is_some() && !saves_power && !is_remote && win::allows_transparency()
 }
 
+/// The filling of glass, for a density from 0 to 1.
+pub fn tint(color: [u8; 3], density: f64) -> u32 {
+    let [r, g, b] = color.map(|c| (f64::from(c) * density).round() as u32);
+    ((density * 255.0).round() as u32) << 24 | r << 16 | g << 8 | b
+}
+
 /// Puts glass behind a window that is at `frame`, or takes it along. The radius is that of the corners at 100% scale.
-pub fn show(id: WindowId, frame: &Rect, radius: f64) {
+pub fn show(id: WindowId, frame: &Rect, radius: f64, tint: u32) {
     let frame = Rect { x: frame.x.round(), y: frame.y.round(), w: frame.w.round(), h: frame.h.round() };
     let known = lock(&GLASSES).get(&id).copied();
     let glass = known.map_or_else(make, |g| g.window as HWND);
@@ -56,6 +63,9 @@ pub fn show(id: WindowId, frame: &Rect, radius: f64) {
         };
         set(glass, DWMWA_WINDOW_CORNER_PREFERENCE, corners as u32);
     }
+    if known.map_or(0, |g| g.tint) != tint {
+        cover::tint(glass, tint);
+    }
     // SAFETY: a stale handle only makes these calls fail
     unsafe {
         let is_behind = known.is_some() && GetWindow(id as HWND, GW_HWNDNEXT) == glass;
@@ -66,7 +76,7 @@ pub fn show(id: WindowId, frame: &Rect, radius: f64) {
             SetWindowPos(glass, id as HWND, x, y, w, h, flags);
         }
     }
-    lock(&GLASSES).insert(id, Glass { window: glass as isize, frame, radius });
+    lock(&GLASSES).insert(id, Glass { window: glass as isize, frame, radius, tint });
 }
 
 pub fn remove(id: WindowId) {

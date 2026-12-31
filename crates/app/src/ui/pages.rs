@@ -335,6 +335,10 @@ impl App {
             line(ui);
             toggle(ui, t("pin.frosted"), &mut s.pin_frosted);
             note(ui, t("pin.frosted.note"));
+            if s.pin_frosted {
+                slider(ui, t("pin.density"), &mut s.frost_density, DEFAULTS.frost_density, 0.0..=90.0, "%");
+                note(ui, t("pin.density.note"));
+            }
             line(ui);
             toggle(ui, t("pin.solid"), &mut s.pin_solid_in_use);
             note(ui, t("pin.solid.note"));
